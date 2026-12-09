@@ -1,14 +1,24 @@
-import config
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import DB.database as database
+import asyncio
+import logging
 
-async def sync_user(user_id, last_seen_seq, ws):
+import config
+import DB.database as database
+from core.utils import to_utc_iso
+
+logger = logging.getLogger(__name__)
+
+
+async def sync_user(user_id, last_seen_seq, connection):
     """
     Fetch and send all messages missed by a user.
+
+    `connection` is any object implementing the Connection interface
+    (is_connected / send), not an aiohttp WebSocket directly.
 
     Returns the last sequence number successfully sent.
     """
@@ -25,11 +35,27 @@ async def sync_user(user_id, last_seen_seq, ws):
     while True:
 
         # Fetch the next batch of messages.
-        messages = database.get_messages_after(
-            user_id,
-            last_seq,
-            limit=config.REPLAY_BATCH_LIMIT
-        )
+        try:
+            messages = await asyncio.to_thread(
+                database.get_messages_after,
+                user_id,
+                last_seq,
+                limit=config.REPLAY_BATCH_LIMIT
+            )
+        except database.StorageError:
+            logger.exception("Sync failed for user %s after seq %s", user_id, last_seq)
+
+            # Tell the client, but keep the connection alive. It can reconnect
+            # or ask again, and it will resume from its own last-seen seq.
+            try:
+                await connection.send({
+                    "type": "error",
+                    "error": "Unable to load missed messages right now."
+                })
+            except Exception:
+                pass
+
+            return last_seq
 
         # No more messages to synchronize.
         if not messages:
@@ -38,7 +64,7 @@ async def sync_user(user_id, last_seen_seq, ws):
         # Send messages individually to preserve their order.
         for message in messages:
 
-            if ws.closed:
+            if not connection.is_connected:
                 return last_seq
 
             event = {
@@ -50,10 +76,15 @@ async def sync_user(user_id, last_seen_seq, ws):
                 "group_id": message["group_id"],
                 "message_text": message["message_text"],
                 "msg_type": message["msg_type"],
-                "sent_at": message["sent_at"].isoformat()
+                "sent_at": to_utc_iso(message["sent_at"])
             }
 
-            await ws.send_json(event)
+            try:
+                await connection.send(event)
+            except Exception:
+                # The socket died mid-replay. Stop here; last_seq is the last
+                # message that really went out.
+                return last_seq
 
             # Advance only after successfully sending the message.
             last_seq = message["seq"]

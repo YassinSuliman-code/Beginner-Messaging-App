@@ -1,5 +1,5 @@
-
 import hashlib
+import asyncio
 import hmac
 import secrets
 import sys
@@ -97,3 +97,24 @@ def login_user(username, password):
         "user_id": user["user_id"],
         "username": user["username"]
     }
+
+
+# --------------------------------------------------------------------------
+# Async versions for use inside the server's event loop.
+#
+# PBKDF2 with 600,000 iterations takes a few hundred milliseconds of pure CPU, and
+# the database calls block too. Calling the plain functions above directly from an
+# async handler would freeze every connected client during each login/registration.
+# These wrappers run the same code in a worker thread instead. The plain versions
+# stay as they are, so tests and scripts can still call them normally.
+#
+# Usage in an async handler:   user = await login_user_async(username, password)
+# --------------------------------------------------------------------------
+async def register_user_async(username, password):
+    """Async version of register_user. Raises the same exceptions."""
+    return await asyncio.to_thread(register_user, username, password)
+
+
+async def login_user_async(username, password):
+    """Async version of login_user. Returns user info, or None."""
+    return await asyncio.to_thread(login_user, username, password)
