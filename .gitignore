@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+
+# Visual Studio / SQL project build output
+obj/
+bin/
+*.user
+*.dbmdl
+*.jfm
+
+# Local environment files
+.env

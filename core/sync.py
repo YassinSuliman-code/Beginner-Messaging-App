@@ -79,14 +79,20 @@ async def sync_user(user_id, last_seen_seq, connection):
                 "sent_at": to_utc_iso(message["sent_at"])
             }
 
+            # send_wait (not send): a replay can be hundreds of messages, more than the
+            # connection's outgoing queue holds. send_wait pauses until there is room
+            # instead of dropping the client. It returns False if the connection closed.
             try:
-                await connection.send(event)
+                queued = await connection.send_wait(event)
             except Exception:
-                # The socket died mid-replay. Stop here; last_seq is the last
-                # message that really went out.
+                queued = False
+
+            if not queued:
+                # The client left (or got stuck) mid-replay. Stop here; last_seq is
+                # the last message that was really handed over.
                 return last_seq
 
-            # Advance only after successfully sending the message.
+            # Advance only after the message was accepted for sending.
             last_seq = message["seq"]
 
         # If fewer messages than the batch limit were returned,

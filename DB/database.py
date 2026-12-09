@@ -634,76 +634,44 @@ def is_group_member(group_id, user_id):
 
 
 def get_group_by_id(group_id):
-    """
-    Return {'group_id', 'creator_id', 'group_name'} or None
-    if the group does not exist.
-    """
+    """Return {'group_id', 'created_by', 'group_name'} or None if the group does not exist."""
 
-    try:
-        with get_connection() as conn:
-            cursor = conn.cursor()
+    with _lock:
+        connection = get_connection()
+        cursor = connection.cursor()
 
-            cursor.execute("""
-                SELECT group_id, creator_id, group_name
-                FROM Groups
+        try:
+            cursor.execute(
+                """
+                SELECT group_id, created_by, group_name
+                FROM dbo.Chatgroups
                 WHERE group_id = ?
-            """, (group_id,))
+                """,
+                (group_id,)
+            )
 
             row = cursor.fetchone()
+
+            # End the read transaction
+            connection.commit()
 
             if row is None:
                 return None
 
             return {
-                "group_id": row[0],
-                "creator_id": row[1],
-                "group_name": row[2]
+                "group_id": row.group_id,
+                "created_by": row.created_by.strip(),
+                "group_name": row.group_name
             }
 
-    except pyodbc.Error as e:
-        raise StorageError("Failed to retrieve group.") from e
+        except pyodbc.Error as e:
+            _safe_rollback(connection)
+            raise StorageError(
+                f"Failed to retrieve group: {e}"
+            ) from e
 
-
-def handle_create_group(connection, group_name):
-    creator_id = connection.user_id
-
-    if not group_name or not group_name.strip():
-        raise ValueError("Group name cannot be empty.")
-
-    group_id = create_group(creator_id, group_name.strip())
-
-    add_group_member(group_id, creator_id)
-
-    return {
-        "success": True,
-        "group_id": group_id
-    }
-
-
-def handle_add_group_member(connection, group_id, new_user_id):
-    requester_id = connection.user_id
-
-    group = get_group_by_id(group_id)
-
-    if group is None:
-        raise ValueError("Group does not exist.")
-
-    if group["creator_id"] != requester_id:
-        raise PermissionError(
-            "Only the group creator can add members."
-        )
-
-    user = get_user_by_id(new_user_id)
-
-    if user is None:
-        raise ValueError("User does not exist.")
-
-    add_group_member(group_id, new_user_id)
-
-    return {
-        "success": True,
-        "message": "Member added successfully."
-    }
+        finally:
+            cursor.close()
 
 
 if __name__ == "__main__":

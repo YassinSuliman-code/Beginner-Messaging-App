@@ -36,6 +36,16 @@ def get_user_connections(user_id):
     return tuple(_connections.get(user_id, set()))
 
 
+def get_all_connections():
+    """Return a snapshot (tuple) of every registered connection, for all users."""
+
+    return tuple(
+        connection
+        for connections in list(_connections.values())
+        for connection in connections
+    )
+
+
 def get_connection_count(user_id=None):
     """Return the total number of active connections.
 
@@ -48,12 +58,4 @@ def get_connection_count(user_id=None):
     return sum(
         len(connections)
         for connections in _connections.values()
-    )
-
-def get_all_connections(self):
-    """Return a snapshot of all registered connections."""
-    return tuple(
-        connection
-        for connections in self.connections.values()
-        for connection in connections
     )

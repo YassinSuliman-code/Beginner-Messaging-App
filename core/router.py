@@ -39,8 +39,10 @@ async def _send_to_connection(connection, data):
         if not connection.is_connected:
             return False
 
-        await connection.send(data)
-        return True
+        # send() returns False (instead of raising) when the connection is closed or
+        # the client is too far behind. Only an explicit False counts as a failure.
+        result = await connection.send(data)
+        return result is not False
 
     except Exception:
         return False

@@ -24,6 +24,9 @@ Messages the CLIENT sends (all dicts with a "type" field)
     {"type": "register", "username": ..., "password": ...}
     {"type": "login", "username": ..., "password": ..., "last_seen_seq": 0}
     {"type": "send_message", "client_msg_id": ..., "recipient_id" | "group_id": ..., "message_text": ...}
+    {"type": "create_group", "group_name": ...}
+    {"type": "add_group_member", "group_id": ..., "user_id": ...}      (group creator only)
+    {"type": "ping"}                                  (send about every 30 s so we know you are alive)
 
 Messages the SERVER sends back
 ------------------------------
@@ -32,6 +35,9 @@ Messages the SERVER sends back
     {"type": "new_message", ...}                      (replayed history and live messages)
     {"type": "sync_complete", "last_seq": N}          (history replay finished; N = newest seq sent)
     {"type": "message_ack", ...}                      (from router.py)
+    {"type": "group_created", "group_id": ..., "group_name": ...}
+    {"type": "member_added", "group_id": ..., "user_id": ..., "added": true | false}
+    {"type": "pong"}
     {"type": "error", "error": ...}
 """
 
@@ -41,10 +47,11 @@ from pathlib import Path
 # Put the project root on the path BEFORE importing project modules.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+import asyncio
 import logging
 
 import DB.database as database
-from core import auth, registry
+from core import auth, groups, registry
 from core.router import route_message
 from core.sync import sync_user
 
@@ -56,39 +63,12 @@ logger = logging.getLogger(__name__)
 # --------------------------------------------------------------------------
 MAX_LOGIN_ATTEMPTS = 5      # wrong passwords allowed on one connection before it is closed
 
-USERNAME_MIN_LENGTH = 3     # matches CK_Users_UsernameLength in the schema
-USERNAME_MAX_LENGTH = 20    # matches NVARCHAR(20) in the schema
-PASSWORD_MIN_LENGTH = 6
-PASSWORD_MAX_LENGTH = 128   # stops absurdly long passwords from burning CPU in PBKDF2
-
 # Session states
 AWAITING_LOGIN = "awaiting_login"
 ACTIVE = "active"
 CLOSED = "closed"
 
-
-def _validate_credentials(username, password):
-    """Return an error string if the username/password are not acceptable, else None."""
-
-    if not isinstance(username, str) or not isinstance(password, str):
-        return "Username and password are required."
-
-    if not (USERNAME_MIN_LENGTH <= len(username) <= USERNAME_MAX_LENGTH):
-        return (
-            f"Username must be between {USERNAME_MIN_LENGTH} "
-            f"and {USERNAME_MAX_LENGTH} characters."
-        )
-
-    if any(character.isspace() for character in username):
-        return "Username cannot contain spaces."
-
-    if not (PASSWORD_MIN_LENGTH <= len(password) <= PASSWORD_MAX_LENGTH):
-        return (
-            f"Password must be between {PASSWORD_MIN_LENGTH} "
-            f"and {PASSWORD_MAX_LENGTH} characters."
-        )
-
-    return None
+# Username/password rules live in auth.py (validate_credentials): one place only.
 
 
 class Session:
@@ -115,6 +95,9 @@ class Session:
 
         if self._state == CLOSED:
             return
+
+        # We just heard from this client: keeps the heartbeat monitor from timing it out.
+        self.connection.touch()
 
         try:
             await self._dispatch(payload)
@@ -153,8 +136,9 @@ class Session:
             if not self.connection.is_connected:
                 return False
 
-            await self.connection.send(data)
-            return True
+            # send() returns False (instead of raising) if the client is gone or too far behind.
+            result = await self.connection.send(data)
+            return result is not False
 
         except Exception:
             return False
@@ -165,6 +149,11 @@ class Session:
             return
 
         message_type = payload.get("type")
+
+        # ---- Heartbeat: allowed in any state ----
+        if message_type == "ping":
+            await self._send({"type": "pong"})
+            return
 
         # ---- Before login: only register / login are allowed ----
         if self._state == AWAITING_LOGIN:
@@ -180,24 +169,80 @@ class Session:
         if message_type == "send_message":
             await route_message(self.user_id, self.connection, payload)
 
+        elif message_type == "create_group":
+            await self._handle_create_group(payload)
+
+        elif message_type == "add_group_member":
+            await self._handle_add_group_member(payload)
+
         elif message_type in ("login", "register"):
             await self._send({"type": "error", "error": "You are already logged in."})
 
         else:
-            # Group actions (create group, add member) would be added here.
             await self._send({"type": "error", "error": "Unknown message type."})
+
+    async def _handle_create_group(self, payload):
+        try:
+            group = await asyncio.to_thread(
+                groups.create_group_for_user,
+                self.user_id,
+                payload.get("group_name")
+            )
+
+        except groups.GroupError as error:
+            await self._send({"type": "error", "error": str(error)})
+            return
+
+        except database.StorageError:
+            logger.exception("Creating a group failed (user %s)", self.user_id)
+            await self._send({"type": "error", "error": "Server error, please try again."})
+            return
+
+        await self._send({
+            "type": "group_created",
+            "group_id": group["group_id"],
+            "group_name": group["group_name"]
+        })
+
+    async def _handle_add_group_member(self, payload):
+        group_id = payload.get("group_id")
+        new_user_id = payload.get("user_id")
+
+        try:
+            added = await asyncio.to_thread(
+                groups.add_member_to_group,
+                self.user_id,
+                group_id,
+                new_user_id
+            )
+
+        except groups.GroupError as error:
+            await self._send({"type": "error", "error": str(error)})
+            return
+
+        except database.StorageError:
+            logger.exception("Adding a group member failed (user %s)", self.user_id)
+            await self._send({"type": "error", "error": "Server error, please try again."})
+            return
+
+        await self._send({
+            "type": "member_added",
+            "group_id": group_id,
+            "user_id": new_user_id,
+            "added": added      # False means they were already a member
+        })
 
     async def _handle_register(self, payload):
         username = payload.get("username")
         password = payload.get("password")
 
-        problem = _validate_credentials(username, password)
-        if problem:
-            await self._send({"type": "register_error", "error": problem})
-            return
-
         try:
             user_id = await auth.register_user_async(username, password)
+
+        except auth.InvalidCredentials as error:
+            # Bad username/password format; the message says what to fix.
+            await self._send({"type": "register_error", "error": str(error)})
+            return
 
         except database.UsernameTaken:
             await self._send({"type": "register_error", "error": "That username is already taken."})
@@ -250,6 +295,10 @@ class Session:
         self.user_id = user["user_id"]
         self.username = user["username"]
         self._state = ACTIVE
+
+        # The connection was created before we knew who it was. The heartbeat monitor
+        # needs the right user_id on it to remove it from the registry later.
+        self.connection.user_id = self.user_id
 
         await self._send({
             "type": "login_ok",
