@@ -633,6 +633,79 @@ def is_group_member(group_id, user_id):
             cursor.close()
 
 
+def get_group_by_id(group_id):
+    """
+    Return {'group_id', 'creator_id', 'group_name'} or None
+    if the group does not exist.
+    """
+
+    try:
+        with get_connection() as conn:
+            cursor = conn.cursor()
+
+            cursor.execute("""
+                SELECT group_id, creator_id, group_name
+                FROM Groups
+                WHERE group_id = ?
+            """, (group_id,))
+
+            row = cursor.fetchone()
+
+            if row is None:
+                return None
+
+            return {
+                "group_id": row[0],
+                "creator_id": row[1],
+                "group_name": row[2]
+            }
+
+    except pyodbc.Error as e:
+        raise StorageError("Failed to retrieve group.") from e
+
+
+def handle_create_group(connection, group_name):
+    creator_id = connection.user_id
+
+    if not group_name or not group_name.strip():
+        raise ValueError("Group name cannot be empty.")
+
+    group_id = create_group(creator_id, group_name.strip())
+
+    add_group_member(group_id, creator_id)
+
+    return {
+        "success": True,
+        "group_id": group_id
+    }
+
+
+def handle_add_group_member(connection, group_id, new_user_id):
+    requester_id = connection.user_id
+
+    group = get_group_by_id(group_id)
+
+    if group is None:
+        raise ValueError("Group does not exist.")
+
+    if group["creator_id"] != requester_id:
+        raise PermissionError(
+            "Only the group creator can add members."
+        )
+
+    user = get_user_by_id(new_user_id)
+
+    if user is None:
+        raise ValueError("User does not exist.")
+
+    add_group_member(group_id, new_user_id)
+
+    return {
+        "success": True,
+        "message": "Member added successfully."
+    }
+
+
 if __name__ == "__main__":
     with _lock:
         conn = get_connection()

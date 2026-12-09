@@ -49,3 +49,11 @@ def get_connection_count(user_id=None):
         len(connections)
         for connections in _connections.values()
     )
+
+def get_all_connections(self):
+    """Return a snapshot of all registered connections."""
+    return tuple(
+        connection
+        for connections in self.connections.values()
+        for connection in connections
+    )

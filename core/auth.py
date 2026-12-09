@@ -64,7 +64,15 @@ def verify_password(password, salt, stored_hash):
 
 
 def register_user(username, password):
-    """Register a new user and return their user_id."""
+    username = username.strip()
+
+    # Validate username length
+    if not 3 <= len(username) <= 20:
+        raise ValueError("Username must be between 3 and 20 characters.")
+
+    # Validate password length
+    if len(password) < 8:
+        raise ValueError("Password must be at least 8 characters long.")
 
     password_hash, salt = hash_password(password)
 
