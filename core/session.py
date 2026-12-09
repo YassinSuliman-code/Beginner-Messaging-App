@@ -49,9 +49,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import asyncio
 import logging
+import time
 
 import DB.database as database
-from core import auth, groups, registry
+from core import auth, groups, registry, stats
 from core.router import route_message
 from core.sync import sync_user
 
@@ -98,6 +99,9 @@ class Session:
 
         # We just heard from this client: keeps the heartbeat monitor from timing it out.
         self.connection.touch()
+
+        # METRICS (Person 4): one decoded message arrived from this protocol.
+        stats.count("frames_in", self.connection.protocol)
 
         try:
             await self._dispatch(payload)
@@ -253,6 +257,9 @@ class Session:
             await self._send({"type": "register_error", "error": "Server error, please try again."})
             return
 
+        # METRICS (Person 4): a new account was created.
+        stats.count("registrations")
+
         # The client now sends a "login" message to sign in.
         await self._send({"type": "register_ok", "user_id": user_id})
 
@@ -275,7 +282,10 @@ class Session:
             return
 
         try:
+            # METRICS (Person 4): time the login (password hashing is slow on purpose).
+            started = time.perf_counter()
             user = await auth.login_user_async(username, password)
+            stats.observe("login_ms", (time.perf_counter() - started) * 1000)
 
         except database.StorageError:
             logger.exception("Login lookup failed for username %r", username)
@@ -283,6 +293,7 @@ class Session:
             return
 
         if user is None:
+            stats.count("logins_failed")        # METRICS (Person 4)
             self._failed_logins += 1
             await self._send({"type": "login_error", "error": "Invalid username or password."})
 
@@ -295,6 +306,7 @@ class Session:
         self.user_id = user["user_id"]
         self.username = user["username"]
         self._state = ACTIVE
+        stats.count("logins_ok", self.connection.protocol)   # METRICS (Person 4)
 
         # The connection was created before we knew who it was. The heartbeat monitor
         # needs the right user_id on it to remove it from the registry later.
@@ -320,7 +332,10 @@ class Session:
         The client ignores any seq it already has, so an overlap is harmless.
         """
 
+        # METRICS (Person 4): time the bulk replay (reconnect sync time).
+        started = time.perf_counter()
         last_seq = await sync_user(self.user_id, last_seen_seq, self.connection)
+        stats.observe("replay_ms", (time.perf_counter() - started) * 1000)
 
         if not self.connection.is_connected:
             return      # client left during replay; the handler's finally calls close()

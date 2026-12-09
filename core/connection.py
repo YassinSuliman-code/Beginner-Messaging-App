@@ -1,6 +1,9 @@
 import asyncio
+import json
 import time
 from abc import ABC, abstractmethod
+
+from core import stats
 
 OUTGOING_QUEUE_SIZE = 100       # max messages waiting to be sent to ONE client
 SEND_WAIT_TIMEOUT = 15          # seconds send_wait() will wait for room in a full queue
@@ -60,6 +63,8 @@ class Connection(ABC):
             return True
 
         except asyncio.QueueFull:
+            # METRICS (Person 4): a client was too slow and is being dropped.
+            stats.count("slow_clients_dropped", self.protocol)
             await self.close()
             return False
 
@@ -94,6 +99,14 @@ class Connection(ABC):
 
                 try:
                     await self._send_now(data)
+
+                    # METRICS (Person 4): count what was really sent. The size is
+                    # the JSON size of the message (an estimate of the bytes sent).
+                    stats.count("messages_sent", self.protocol)
+                    try:
+                        stats.count("bytes_out", self.protocol, len(json.dumps(data)))
+                    except (TypeError, ValueError):
+                        pass
                 finally:
                     self.outgoing_queue.task_done()
 
