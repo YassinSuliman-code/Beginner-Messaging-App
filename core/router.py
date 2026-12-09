@@ -6,10 +6,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import asyncio
 import logging
+import time
 import uuid
 
 import DB.database as database
-from core import registry
+from core import registry, stats
 from core.utils import to_utc_iso
 
 logger = logging.getLogger(__name__)
@@ -67,7 +68,10 @@ async def _deliver_to_user(user_id, data, exclude_connection=None):
 
         success = await _send_to_connection(connection, data)
 
-        if not success:
+        if success:
+            stats.count("messages_delivered", connection.protocol)
+        else:
+            stats.count("send_failures", connection.protocol)
             registry.remove_connection(user_id, connection)
 
 
@@ -176,7 +180,12 @@ async def route_message(authenticated_user_id, sender_ws, payload):
     # 3. Store the message
     # --------------------------------------------------
 
+    # METRICS (Person 4): one valid message arrived from this protocol.
+    stats.count("messages_received", sender_ws.protocol)
+
     try:
+        # METRICS (Person 4): time the database write.
+        started = time.perf_counter()
         stored_message = await _run_db(
             database.store_message,
             client_msg_id=client_msg_id,
@@ -186,6 +195,7 @@ async def route_message(authenticated_user_id, sender_ws, payload):
             message_text=message_text,
             msg_type=msg_type
         )
+        stats.observe("db_store_ms", (time.perf_counter() - started) * 1000)
 
     except (database.StorageError, ValueError):
         logger.exception("Could not store message %s", client_msg_id)
@@ -213,7 +223,10 @@ async def route_message(authenticated_user_id, sender_ws, payload):
     # A duplicate has already been delivered previously.
     # Acknowledge it, but do not broadcast it again.
     if stored_message["duplicate"]:
+        stats.count("duplicates", sender_ws.protocol)   # METRICS (Person 4)
         return
+
+    stats.count("messages_stored", sender_ws.protocol)  # METRICS (Person 4)
 
     # --------------------------------------------------
     # 5. Prepare the message for delivery
