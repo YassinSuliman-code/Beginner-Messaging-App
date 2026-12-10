@@ -17,7 +17,7 @@ button, input { font: inherit; }
 header { display: flex; align-items: center; gap: .75rem; padding: calc(.75rem + env(safe-area-inset-top, 0px)) 1rem .75rem; background: var(--card); border-bottom: 1px solid var(--line); }
 header h2 { margin: 0; font-size: 1.15rem; flex: 1; }
 #me-label { color: var(--muted); font-size: .9rem; }
-#back { background: none; border: 0; color: var(--ink); font-size: 1.4rem; padding: .2rem .5rem; }
+#back, #ng-back { background: none; border: 0; color: var(--ink); font-size: 1.4rem; padding: .2rem .5rem; }
 
 /* Login */
 #login { justify-content: center; padding: 1.5rem; }
@@ -59,3 +59,11 @@ button[type=submit] { padding: .8rem 1rem; border: 0; border-radius: 10px; backg
 /* Connection banner */
 [hidden] { display: none !important; }
 #conn-banner { position: fixed; top: 0; left: 0; right: 0; z-index: 5; text-align: center; font-size: .85rem; background: var(--pending); color: #1b2a41; padding: calc(.3rem + env(safe-area-inset-top, 0px)) .5rem .3rem; }
+
+/* New group screen */
+#new-group { background: var(--mine); color: var(--mine-text); border: 0; border-radius: 10px; padding: .4rem .7rem; font-weight: 600; }
+#ng-form { display: grid; gap: 1rem; padding: 1rem; overflow-y: auto; }
+#ng-members { list-style: none; margin: 0; padding: 0; display: grid; gap: .4rem; }
+#ng-members label { display: flex; align-items: center; gap: .6rem; color: var(--ink); font-size: 1rem; padding: .5rem .75rem; background: var(--card); border: 1px solid var(--line); border-radius: 10px; }
+#ng-members input { width: 1.2rem; height: 1.2rem; padding: 0; }
+.error { color: var(--fail); margin: 0; }
