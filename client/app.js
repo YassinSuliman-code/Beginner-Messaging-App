@@ -1,7 +1,10 @@
 // UI logic. All "server" behavior is faked in mockSend(); replace it with the
 // real transport (WebSocket / HTTP+SSE) later. Everything else should stay.
 const $ = (id) => document.getElementById(id);
-const state = { me: null, messages: [], active: null, nextSeq: 100 };
+// Mock accounts until the real login exists (user_id matches the fake server).
+const ACCOUNTS = [{ user_id: MOCK.meId, username: "alice" }, ...MOCK.users];
+let client = null; // ChatClient, created at login
+const state = { me: null, messages: [], groups: [], active: null, nextSeq: 100 };
 
 /* ---------- helpers ---------- */
 // crypto.randomUUID only exists on HTTPS/localhost, so phones opening
@@ -14,7 +17,7 @@ function uuid() {
   });
 }
 const fmtTime = (iso) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-const nameOf = (id) => (id === state.me.user_id ? "You" : (MOCK.users.find((u) => u.user_id === id) || {}).username || id);
+const nameOf = (id) => (id === state.me.user_id ? "You" : (ACCOUNTS.find((u) => u.user_id === id) || {}).username || id);
 
 function show(id) {
   document.querySelectorAll(".screen").forEach((s) => s.classList.toggle("active", s.id === id));
@@ -25,11 +28,14 @@ function show(id) {
 const keyOf = (m) => (m.group_id != null ? "g" + m.group_id : "u" + (m.from_user === state.me.user_id ? m.to_user : m.from_user));
 
 function allChats() {
-  const users = MOCK.users.map((u) => ({ key: "u" + u.user_id, title: u.username, isGroup: false, user_id: u.user_id }));
-  const groups = MOCK.groups.map((g) => ({ key: "g" + g.group_id, title: g.group_name, isGroup: true, group_id: g.group_id }));
+  const users = ACCOUNTS.filter((u) => u.user_id !== state.me.user_id).map((u) => ({ key: "u" + u.user_id, title: u.username, isGroup: false, user_id: u.user_id }));
+  const groups = state.groups.map((g) => ({ key: "g" + g.group_id, title: g.group_name, isGroup: true, group_id: g.group_id }));
   return [...users, ...groups];
 }
-const logOf = (key) => state.messages.filter((m) => keyOf(m) === key);
+const logOf = (key) =>
+  state.messages
+    .filter((m) => keyOf(m) === key)
+    .sort((a, b) => (a.seq ?? Infinity) - (b.seq ?? Infinity));
 
 /* ---------- rendering ---------- */
 function renderList() {
@@ -74,7 +80,7 @@ function renderChat() {
       meta.textContent = fmtTime(m.sent_at) + (mine ? " · " + STATUS[m.status] : "");
       div.appendChild(meta);
     }
-    if (m.status === "failed") div.onclick = () => mockSend(m); // retry reuses the SAME client_msg_id
+    if (m.status === "failed") div.onclick = () => deliver(m); // retry reuses the SAME client_msg_id
     box.appendChild(div);
   });
   box.scrollTop = box.scrollHeight;
@@ -105,39 +111,31 @@ function sendMessage(text) {
     status: "sending",
   };
   state.messages.push(m);
-  mockSend(m);
+  deliver(m);
 }
 
-// FAKE SERVER. Real version: send over the transport, start an ack timer,
-// resend the same client_msg_id on timeout, mark failed after N tries.
-function mockSend(m) {
-  m.status = "sending";
-  refresh();
-  setTimeout(() => {
-    if (m.text.startsWith("/fail")) { m.status = "failed"; }   // type "/fail" to see the failed state
-    else {
-      m.status = "delivered";
-      m.seq = state.nextSeq++;
-      if (m.to_user) fakeReply(m);
-    }
-    refresh();
-  }, 800);
-}
-
-function fakeReply(m) {
-  setTimeout(() => {
-    state.messages.push({ client_msg_id: uuid(), from_user: m.to_user, to_user: state.me.user_id, group_id: null,
-      text: "Got it: " + m.text, msg_type: "text", seq: state.nextSeq++, sent_at: new Date().toISOString() });
-    refresh();
-  }, 1200);
-}
+// Hand a message to the reliability layer: it sends, waits for the ack, retries.
+function deliver(m) { m.status = "sending"; client.send(m); refresh(); }
 
 /* ---------- wiring ---------- */
 $("login-form").onsubmit = (e) => {
   e.preventDefault();
-  state.me = { user_id: MOCK.meId, username: $("username").value.trim() };
-  state.messages = MOCK.messages.map((m) => ({ ...m }));
-  $("me-label").textContent = state.me.username;
+  const name = $("username").value.trim().toLowerCase();
+  const me = ACCOUNTS.find((u) => u.username === name);
+  if (!me) { alert("Mock accounts: " + ACCOUNTS.map((u) => u.username).join(", ")); return; }
+  state.me = me;
+  state.messages = [];   // the server replays our history right after connecting
+  state.groups = [...MOCK.groups];   // later: load from GET /groups
+  const useSse = $("protocol").value === "sse";
+  const transport = useSse ? new SseTransport(CONFIG.HTTP_URL) : new WsTransport(CONFIG.WS_URL);
+  $("me-label").textContent = me.username + " · Protocol " + (useSse ? "B" : "A");
+  client = new ChatClient(transport, me, CONFIG, {
+    incoming: (f) => { if (f.from_user === me.user_id) f.status = "delivered"; state.messages.push(f); refresh(); },
+    changed: refresh,
+    status: (st) => { $("conn-banner").hidden = st === "open"; },
+  });
+  state.messages.push(...client.restore());
+  client.start();
   renderList();
   show("list");
 };
@@ -148,4 +146,39 @@ $("send-form").onsubmit = (e) => {
   if (!text) return;
   $("text").value = "";
   sendMessage(text);
+};
+
+/* ---------- create group ---------- */
+// Later: replace the body with  POST /groups {group_name, member_ids}  and use the returned group_id.
+function createGroup(name, memberIds) {
+  const id = Math.max(0, ...state.groups.map((g) => g.group_id)) + 1;
+  const g = { group_id: id, group_name: name, member_ids: [state.me.user_id, ...memberIds] };
+  state.groups.push(g);
+  return g;
+}
+
+$("new-group").onclick = () => {
+  const ul = $("ng-members");
+  ul.innerHTML = "";
+  ACCOUNTS.filter((u) => u.user_id !== state.me.user_id).forEach((u) => {
+    const li = document.createElement("li");
+    li.innerHTML = '<label><input type="checkbox"><span></span></label>';
+    li.querySelector("input").value = u.user_id;
+    li.querySelector("span").textContent = u.username;
+    ul.appendChild(li);
+  });
+  $("ng-name").value = "";
+  $("ng-error").hidden = true;
+  show("newgroup");
+};
+$("ng-back").onclick = () => show("list");
+$("ng-form").onsubmit = (e) => {
+  e.preventDefault();
+  const name = $("ng-name").value.trim();
+  const ids = [...document.querySelectorAll("#ng-members input:checked")].map((i) => i.value);
+  if (!name) return;
+  if (!ids.length) { $("ng-error").textContent = "Pick at least one member."; $("ng-error").hidden = false; return; }
+  const g = createGroup(name, ids);
+  renderList();
+  openChat({ key: "g" + g.group_id, title: g.group_name, isGroup: true, group_id: g.group_id });
 };
