@@ -674,6 +674,92 @@ def get_group_by_id(group_id):
             cursor.close()
 
 
+def get_all_users():
+    """Return a list of all users, containing only user_id and username."""
+
+    with _lock:
+        connection = get_connection()
+        cursor = connection.cursor()
+
+        try:
+            cursor.execute(
+                """
+                SELECT user_id, username
+                FROM dbo.Users
+                ORDER BY username ASC
+                """
+            )
+
+            rows = cursor.fetchall()
+            connection.commit()
+
+            return [
+                {
+                    "user_id": row.user_id.strip(),
+                    "username": row.username
+                }
+                for row in rows
+            ]
+
+        except pyodbc.Error as e:
+            _safe_rollback(connection)
+            raise StorageError(
+                f"Failed to retrieve users: {e}"
+            ) from e
+
+        finally:
+            cursor.close()
+
+
+
+
+def get_user_groups(user_id):
+    """Return all groups the user belongs to."""
+
+    with _lock:
+        connection = get_connection()
+        cursor = connection.cursor()
+
+        try:
+            cursor.execute(
+                """
+                SELECT
+                    g.group_id,
+                    g.group_name,
+                    g.created_by
+                FROM dbo.Chatgroups AS g
+                INNER JOIN dbo.ChatgroupMembers AS gm
+                    ON g.group_id = gm.group_id
+                WHERE gm.user_id = ?
+                ORDER BY g.group_name ASC
+                """,
+                (user_id,)
+            )
+
+            rows = cursor.fetchall()
+            connection.commit()
+
+            return [
+                {
+                    "group_id": row.group_id,
+                    "group_name": row.group_name,
+                    "created_by": row.created_by.strip()
+                }
+                for row in rows
+            ]
+
+        except pyodbc.Error as e:
+            _safe_rollback(connection)
+            raise StorageError(
+                f"Failed to retrieve user groups: {e}"
+            ) from e
+
+        finally:
+            cursor.close()
+
+
+
+
 if __name__ == "__main__":
     with _lock:
         conn = get_connection()
