@@ -6,17 +6,37 @@ class ChatClient {
     this.pending = {};      // messages sent but not acked yet, by client_msg_id
     this.seen = new Set();  // client_msg_ids already on screen (client-side de-dup)
     this.lastSeq = 0;       // highest server seq number we have seen
+    this.storageKey = "outbox_" + me.user_id;
+    this.outbox = {};   // every message the server has not acked, including failed ones
   }
   start() {
     this.transport.onStatus((s) => { this.hooks.status(s); if (s === "open") this._onOpen(); });
     this.transport.onMessage((f) => this._onFrame(f));
+    this.transport.getLastSeq = () => this.lastSeq;   // SSE needs this to ask for missed messages
     this.transport.connect(this.me.user_id);
   }
   send(m) {
+  this.seen.add(m.client_msg_id);
+  this.outbox[m.client_msg_id] = m;
+  this._save();   // save BEFORE sending, so a refresh cannot lose it
+  this.pending[m.client_msg_id] = { m, tries: 0, timer: null };
+  this._attempt(m.client_msg_id);
+}
+// Load unacked messages from before a refresh. _onOpen() will resend them.
+restore() {
+  try { this.outbox = JSON.parse(localStorage.getItem(this.storageKey)) || {}; }
+  catch (err) { this.outbox = {}; }
+  return Object.values(this.outbox).map((m) => {
+    m.status = "sending";
     this.seen.add(m.client_msg_id);
     this.pending[m.client_msg_id] = { m, tries: 0, timer: null };
-    this._attempt(m.client_msg_id);
-  }
+    return m;
+  });
+}
+_save() {
+  try { localStorage.setItem(this.storageKey, JSON.stringify(this.outbox)); }
+  catch (err) { console.warn("Could not save outbox", err); }
+}
   // One send attempt. If no ack comes back in time, this runs again with the SAME id.
   _attempt(id) {
     const p = this.pending[id];
@@ -36,11 +56,13 @@ class ChatClient {
     Object.keys(this.pending).forEach((id) => this._attempt(id));
   }
   _onFrame(f) {
-    if (f.seq > this.lastSeq) this.lastSeq = f.seq;
+    if (f.type === "message" && f.seq > this.lastSeq) this.lastSeq = f.seq;
     const p = this.pending[f.client_msg_id];
     if (p && (f.type === "ack" || f.type === "message")) {  // an echo of our own message also counts as an ack
       clearTimeout(p.timer);
       delete this.pending[f.client_msg_id];
+      delete this.outbox[f.client_msg_id];   // the server has it now
+      this._save();
       Object.assign(p.m, { status: "delivered", seq: f.seq, sent_at: f.sent_at });
       this.hooks.changed();
       return;
