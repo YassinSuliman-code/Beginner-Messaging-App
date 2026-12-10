@@ -1,0 +1,61 @@
+/* Palette: ink, paper, deep green (my messages), amber (pending), red (failed) */
+:root {
+  --ink: #1b2a41; --muted: #6b7788; --paper: #eef1f4; --card: #ffffff;
+  --mine: #1f6f5c; --mine-text: #ffffff; --pending: #e8a33d; --fail: #c0392b; --line: #d9dee5;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --ink: #e6ebf2; --muted: #8e9bb0; --paper: #121821; --card: #1c2430; --line: #2a3442; --mine: #2a8a73; }
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { font: 16px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--paper); color: var(--ink); }
+button, input { font: inherit; }
+
+/* One screen visible at a time */
+.screen { display: none; height: 100dvh; flex-direction: column; max-width: 640px; margin: 0 auto; background: var(--paper); }
+.screen.active { display: flex; }
+header { display: flex; align-items: center; gap: .75rem; padding: calc(.75rem + env(safe-area-inset-top, 0px)) 1rem .75rem; background: var(--card); border-bottom: 1px solid var(--line); }
+header h2 { margin: 0; font-size: 1.15rem; flex: 1; }
+#me-label { color: var(--muted); font-size: .9rem; }
+#back { background: none; border: 0; color: var(--ink); font-size: 1.4rem; padding: .2rem .5rem; }
+
+/* Login */
+#login { justify-content: center; padding: 1.5rem; }
+#login-form { display: grid; gap: 1rem; }
+#login h1 { margin: 0; font-size: 2rem; }
+.hint { margin: 0; color: var(--muted); }
+label { display: grid; gap: .3rem; color: var(--muted); font-size: .9rem; }
+input { padding: .75rem; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); font-size: 16px; }
+button[type=submit] { padding: .8rem 1rem; border: 0; border-radius: 10px; background: var(--mine); color: var(--mine-text); font-weight: 600; }
+
+/* Conversation list */
+#chat-list { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1; }
+#chat-list li { display: flex; gap: .75rem; padding: .85rem 1rem; border-bottom: 1px solid var(--line); background: var(--card); cursor: pointer; }
+#chat-list li:active { background: var(--paper); }
+.avatar { width: 44px; height: 44px; border-radius: 50%; background: var(--mine); color: #fff; display: grid; place-items: center; font-weight: 600; flex: none; }
+.avatar.group { border-radius: 12px; background: var(--ink); color: var(--paper); }
+.row-text { min-width: 0; flex: 1; }
+.row-top { display: flex; justify-content: space-between; gap: .5rem; }
+.row-top strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row-top time, .preview { color: var(--muted); font-size: .85rem; }
+.preview { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Chat log */
+#messages { flex: 1; overflow-y: auto; padding: 1rem; display: flex; flex-direction: column; gap: .4rem; }
+.msg { max-width: 78%; padding: .5rem .75rem; border-radius: 14px; background: var(--card); align-self: flex-start; overflow-wrap: anywhere; }
+.msg.mine { align-self: flex-end; background: var(--mine); color: var(--mine-text); }
+.msg .who { display: block; font-size: .78rem; font-weight: 600; color: var(--muted); }
+.msg .meta { display: block; font-size: .72rem; opacity: .75; text-align: right; margin-top: .15rem; }
+.msg.mine.sending .meta { color: var(--pending); opacity: 1; }
+.msg.mine.failed { background: var(--fail); cursor: pointer; }
+.msg.system { align-self: center; background: none; color: var(--muted); font-size: .85rem; }
+.empty { color: var(--muted); text-align: center; margin-top: 2rem; }
+
+/* Send box */
+#send-form { display: flex; gap: .5rem; padding: .6rem .75rem calc(.6rem + env(safe-area-inset-bottom, 0px)); background: var(--card); border-top: 1px solid var(--line); }
+#send-form input { flex: 1; border-radius: 20px; }
+#send-form button { border-radius: 20px; }
+
+/* Connection banner */
+[hidden] { display: none !important; }
+#conn-banner { position: fixed; top: 0; left: 0; right: 0; z-index: 5; text-align: center; font-size: .85rem; background: var(--pending); color: #1b2a41; padding: calc(.3rem + env(safe-area-inset-top, 0px)) .5rem .3rem; }
