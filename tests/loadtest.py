@@ -6,7 +6,10 @@ team's real server, as long as it speaks WebSocket + JSON with the messages in s
     python tests/loadtest.py duplicate
     python tests/loadtest.py reconnect --count 100        (try 499, 500, 501 for batch edges)
     python tests/loadtest.py scale     --n 10 --count 20
+    python tests/loadtest.py group     --count 50         (group sizes 2, 3, 4)
     python tests/loadtest.py all
+
+Add --protocol sse to run the same test over HTTP + SSE (Protocol B).
 
 Add --url ws://<laptop-ip>:8000/ws to test over Wi-Fi. All fake clients run in this one
 script on one computer, so every time is measured with a single clock (no phone-clock error).
@@ -100,7 +103,7 @@ class Client:
 
 async def make_clients(http, url, count, tag):
     """Create `count` users: connect, register, log in (all concurrently)."""
-    clients = [Client(http, url, f"{tag}{RUN_ID}{i}") for i in range(count)]
+    clients = [CLIENT_CLASS(http, url, f"{tag}{RUN_ID}{i}") for i in range(count)]
     await asyncio.gather(*(c.connect() for c in clients))
     await asyncio.gather(*(c.register() for c in clients))
     results = await asyncio.gather(*(c.login() for c in clients))
@@ -132,6 +135,37 @@ async def send_only(sender, receiver_id, cid):
     await sender.send({"type": "send_message", "client_msg_id": cid,
                        "recipient_id": receiver_id, "message_text": "while you were away"})
     return await sender.wait_for(lambda m: m["type"] == "message_ack" and m["client_msg_id"] == cid)
+
+
+class SseClient(Client):
+    """Same user actions, over Protocol B: receive on GET /events, send with POST /send."""
+
+    async def connect(self):
+        self.base = self.url.replace("ws://", "http://").rsplit("/", 1)[0]
+        self.stream = await self.http.get(self.base + "/events",
+                                          timeout=aiohttp.ClientTimeout(total=None))
+        self.session_id = (await self.read())["session_id"]      # first event: stream_open
+
+    async def close(self):
+        self.stream.close()
+
+    async def send(self, payload):
+        async with self.http.post(self.base + "/send",
+                                  json={**payload, "session_id": self.session_id}) as response:
+            response.raise_for_status()
+
+    async def read(self, timeout=10):
+        async def next_data():
+            while True:                       # skip "event:", blank and keepalive lines
+                line = await self.stream.content.readline()
+                if not line:
+                    raise ConnectionError(f"{self.name}: stream closed")
+                if line.startswith(b"data:"):
+                    return json.loads(line[5:])
+        return await asyncio.wait_for(next_data(), timeout)
+
+
+CLIENT_CLASS = Client       # changed to SseClient by --protocol sse
 
 
 # --------------------------------------------------------------------------
@@ -181,7 +215,7 @@ async def test_reconnect(http, url, count):
     for cid in sent:                                            # A keeps sending
         await send_only(a, b.user_id, cid)
 
-    b2 = Client(http, url, b.name)                              # B comes back
+    b2 = CLIENT_CLASS(http, url, b.name)                              # B comes back
     await b2.connect()
     started = time.perf_counter()
     _, replayed, replay_seconds = await b2.login(last_seen_seq=seen_seq)
@@ -218,6 +252,32 @@ async def test_scale(http, url, n, count):
     await asyncio.gather(*(c.close() for c in clients))
 
 
+async def test_group(http, url, count):
+    """Time until EVERY other member has the message, for groups of 2, 3 and 4."""
+    print(f"GROUP DELIVERY  ({count} messages per group size)")
+    for size in (2, 3, 4):
+        clients, _ = await make_clients(http, url, size, f"g{size}")
+        owner, others = clients[0], clients[1:]
+        await owner.send({"type": "create_group", "group_name": "bench"})
+        group_id = (await owner.wait_for(lambda m: m["type"] == "group_created"))["group_id"]
+        for member in others:
+            await owner.send({"type": "add_group_member", "group_id": group_id,
+                              "user_id": member.user_id})
+            await owner.wait_for(lambda m: m["type"] == "member_added")
+
+        times = []
+        for _ in range(count):
+            cid = str(uuid.uuid4())
+            mine = lambda m: m["type"] == "new_message" and m["client_msg_id"] == cid
+            started = time.perf_counter()
+            await owner.send({"type": "send_message", "client_msg_id": cid,
+                              "group_id": group_id, "message_text": "ping"})
+            await asyncio.gather(*(c.wait_for(mine) for c in others))
+            times.append((time.perf_counter() - started) * 1000)
+        print(f"  group of {size}: ", summary(times))
+        await asyncio.gather(*(c.close() for c in clients))
+
+
 async def show_server_metrics(http, url):
     """Print the server's own view, from /metrics."""
     base = url.replace("ws://", "http://").replace("wss://", "https://").rsplit("/", 1)[0]
@@ -235,11 +295,16 @@ async def show_server_metrics(http, url):
 
 async def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("test", choices=["latency", "duplicate", "reconnect", "scale", "all"])
+    parser.add_argument("test", choices=["latency", "duplicate", "reconnect", "scale", "group", "all"])
+    parser.add_argument("--protocol", choices=["ws", "sse"], default="ws")
     parser.add_argument("--url", default="ws://localhost:8000/ws")
     parser.add_argument("--count", type=int, default=50, help="messages (per pair for scale)")
     parser.add_argument("--n", type=int, default=10, help="clients for the scale test")
     args = parser.parse_args()
+    global CLIENT_CLASS
+    if args.protocol == "sse":
+        CLIENT_CLASS = SseClient
+    print(f"Protocol: {args.protocol}\n")
 
     async with aiohttp.ClientSession() as http:
         if args.test in ("duplicate", "all"):
@@ -250,6 +315,8 @@ async def main():
             await test_latency(http, args.url, args.count); print()
         if args.test in ("scale", "all"):
             await test_scale(http, args.url, args.n, args.count if args.test == "scale" else 10); print()
+        if args.test in ("group", "all"):
+            await test_group(http, args.url, args.count); print()
         await show_server_metrics(http, args.url)
 
 

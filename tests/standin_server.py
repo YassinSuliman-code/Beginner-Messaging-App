@@ -1,26 +1,12 @@
 """
-standin_server.py - TEST HARNESS (Person 4). This is NOT the team's server.
+standin_server.py - TEST HARNESS (Person 4): the team's real server, with a FAKE database.
 
-Purpose: let Person 4 try the metrics and the test client on one laptop, before the
-team's real entry point exists and without SQL Server.
+REAL: server.py, both protocols (WebSocket and HTTP+SSE), session, router, sync, auth.
+FAKE: the database and group storage (kept in memory), so SQL Server is not needed.
+Any result measured this way must say "in-memory database" in the report.
 
-What is REAL here (the team's own code, imported unchanged):
-    core.session.Session, core.router, core.sync, core.auth, core.registry,
-    core.connection.Connection, plus Person 4's core.stats and core.dashboard.
-What is FAKE here:
-    - The database (DB.database) is replaced by simple in-memory lists.
-    - The WebSocket transport below (a tiny "ws-json" protocol).
-    - Group storage (groups.create_group_for_user / add_member_to_group).
-    - No heartbeat monitor.
-
-Because the database is fake, any database timing measured here is NOT a real result.
-Run the final experiments against the team's real server and SQL Server.
-
-Run:    python tests/standin_server.py [port]          (default port 8000)
-Pages:  http://localhost:8000/metrics     http://localhost:8000/dashboard
-Optional: set FAKE_DB_DELAY_MS=5 to make every fake database call take 5 ms.
+Run:  python tests/standin_server.py [port]        (default 8000)
 """
-import json
 import os
 import secrets
 import sys
@@ -145,9 +131,17 @@ def _unknown_name(name):
     return _missing
 
 
+def close():
+    pass
+
+
+# config.py is currently missing from the repo; supply the one value sync.py needs.
+if not (Path(__file__).resolve().parent.parent / "config.py").exists():
+    sys.modules["config"] = types.SimpleNamespace(REPLAY_BATCH_LIMIT=500)
+
 _fake = types.ModuleType("DB.database")
 for _function in (create_user, get_user_by_username, get_user_by_id, is_group_member,
-                  get_group_members, store_message, get_messages_after):
+                  get_group_members, store_message, get_messages_after, close):
     setattr(_fake, _function.__name__, _function)
 _fake.StorageError = StorageError
 _fake.UsernameTaken = UsernameTaken
@@ -161,13 +155,9 @@ sys.modules["DB.database"] = _fake
 # --------------------------------------------------------------------------
 # 2. The team's real code (imported AFTER the fake database is in place)
 # --------------------------------------------------------------------------
-import asyncio                                  # noqa: E402
+from aiohttp import web                         # noqa: E402
 
-from aiohttp import WSMsgType, web              # noqa: E402
-
-from core import dashboard, groups, stats       # noqa: E402
-from core.connection import Connection          # noqa: E402
-from core.session import Session                # noqa: E402
+from core import groups                         # noqa: E402
 
 
 def _create_group(owner_id, group_name):
@@ -193,52 +183,11 @@ def _add_member(owner_id, group_id, new_user_id):
 groups.create_group_for_user = _create_group
 groups.add_member_to_group = _add_member
 
-PROTOCOL = "ws-json"
-
-
-# --------------------------------------------------------------------------
-# 3. A minimal WebSocket + JSON protocol on top of the team's Connection class
-# --------------------------------------------------------------------------
-class WSConnection(Connection):
-    def __init__(self, ws):
-        super().__init__(user_id=None, protocol=PROTOCOL)
-        self.ws = ws
-
-    async def _send_now(self, data):
-        await self.ws.send_str(json.dumps(data))
-
-    async def _close_transport(self):
-        await self.ws.close()
-
-
-async def ws_handler(request):
-    ws = web.WebSocketResponse()
-    await ws.prepare(request)
-
-    connection = WSConnection(ws)
-    session = Session(connection)           # the team's real per-client logic
-    try:
-        async for message in ws:
-            if message.type == WSMsgType.TEXT:
-                stats.count("bytes_in", PROTOCOL, len(message.data.encode("utf-8")))
-                try:
-                    payload = json.loads(message.data)
-                except ValueError:
-                    payload = None
-                await session.handle_incoming(payload)
-            elif message.type in (WSMsgType.CLOSE, WSMsgType.ERROR):
-                break
-    finally:
-        await session.close()               # runs on clean close, crash, or dropped Wi-Fi
-    return ws
-
 
 def main():
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8000
-    app = web.Application()
-    app.router.add_get("/ws", ws_handler)
-    dashboard.register_routes(app)          # /metrics and /dashboard
-    web.run_app(app, host="0.0.0.0", port=port)
+    import server                           # the team's real server.py (both protocols)
+    web.run_app(server.create_app(), host="0.0.0.0", port=port)
 
 
 if __name__ == "__main__":
