@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>NETM Chat</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <!-- Screen 1: login -->
+  <main id="login" class="screen active">
+    <form id="login-form">
+      <h1>NETM Chat</h1>
+      <p class="hint">Mock mode: any name works. No server is used yet.</p>
+      <label>Username <input id="username" autocomplete="off" minlength="3" maxlength="20" required></label>
+      <label>Password <input id="password" type="password"></label>
+      <button type="submit">Log in</button>
+    </form>
+  </main>
+
+  <!-- Screen 2: conversation list (contacts + groups) -->
+  <main id="list" class="screen">
+    <header><h2>Chats</h2><span id="me-label"></span></header>
+    <ul id="chat-list"></ul>
+  </main>
+
+  <!-- Screen 3: one chat log + send box -->
+  <main id="chat" class="screen">
+    <header>
+      <button id="back" aria-label="Back to chats">&larr;</button>
+      <h2 id="chat-title"></h2>
+    </header>
+    <div id="messages"></div>
+    <form id="send-form">
+      <input id="text" placeholder="Type a message" maxlength="4000" autocomplete="off">
+      <button type="submit">Send</button>
+    </form>
+  </main>
+
+  <script src="js/mock-data.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
