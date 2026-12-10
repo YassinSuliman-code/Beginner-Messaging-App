@@ -22,7 +22,7 @@ class WsTransport {
     this.ws.onclose = () => {
       this.statusCb("closed");
       if (this.closed) return;
-      setTimeout(() => this._open(), this.delay);   // auto-reconnect
+      setTimeout(() => { if (!this.closed) this._open(); }, this.delay);   // auto-reconnect
       this.delay = Math.min(this.delay * 2, 10000);
     };
   }
