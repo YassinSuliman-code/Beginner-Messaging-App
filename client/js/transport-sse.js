@@ -7,6 +7,7 @@ class SseTransport {
     this.closed = false;
     this.loggedIn = false;
     this.sessionId = null;
+    this.pingTimer = null;
     this.getLastSeq = () => 0;
     this.messageCb = () => {};
     this.statusCb = () => {};
@@ -42,6 +43,7 @@ class SseTransport {
       }
     } catch (err) { /* dropped; reconnect below */ }
 
+    this._stopPing();
     this.loggedIn = false;
     this.sessionId = null;
     this.statusCb("closed");
@@ -61,6 +63,7 @@ class SseTransport {
 
     if (f.type === "stream_open") {
       this.sessionId = f.session_id;
+      this._startPing();
       this._post({
         type: "login",
         username: this.creds.username,
@@ -83,6 +86,17 @@ class SseTransport {
     }).catch(() => {});   // no ack comes back, so the retry timer resends
   }
 
+  // EventSource-style streams are receive-only, so the client heartbeat goes out as a POST.
+  // The server resets its idle timer (CONNECTION_TIMEOUT = 90 s) when it receives it.
+  _startPing() {
+    this._stopPing();
+    const every = (typeof CONFIG !== "undefined" && CONFIG.PING_INTERVAL_MS) || 25000;
+    this.pingTimer = setInterval(() => {
+      if (this.sessionId) this._post({ type: "ping" });
+    }, every);
+  }
+  _stopPing() { clearInterval(this.pingTimer); this.pingTimer = null; }
+
   send(frame) {
     if (!this.loggedIn || !this.sessionId) return false;
     const out = ProtocolMap.toServer(frame);
@@ -92,6 +106,7 @@ class SseTransport {
 
   close() {
     this.closed = true;
+    this._stopPing();
     this.loggedIn = false;
     if (this.abort) this.abort.abort();
   }

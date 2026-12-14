@@ -7,6 +7,7 @@ class WsTransport {
     this.delay = 2000;
     this.closed = false;
     this.loggedIn = false;
+    this.pingTimer = null;
     this.getLastSeq = () => 0;       // ChatClient fills this in
     this.messageCb = () => {};
     this.statusCb = () => {};
@@ -24,6 +25,7 @@ class WsTransport {
     this.ws = new WebSocket(this.url);
     this.ws.onopen = () => {
       this.delay = 2000;
+      this._startPing();
       this.ws.send(JSON.stringify({
         type: "login",
         username: this.creds.username,
@@ -40,6 +42,7 @@ class WsTransport {
       this.messageCb(f);
     };
     this.ws.onclose = () => {
+      this._stopPing();
       this.loggedIn = false;
       this.statusCb("closed");
       if (this.closed) return;
@@ -48,6 +51,19 @@ class WsTransport {
     };
   }
 
+  // Browsers cannot send protocol-level ping frames, so send an app-level one.
+  // The server answers {"type":"pong"} and resets its idle timer (CONNECTION_TIMEOUT = 90 s).
+  _startPing() {
+    this._stopPing();
+    const every = (typeof CONFIG !== "undefined" && CONFIG.PING_INTERVAL_MS) || 25000;
+    this.pingTimer = setInterval(() => {
+      if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+        this.ws.send(JSON.stringify({ type: "ping" }));
+      }
+    }, every);
+  }
+  _stopPing() { clearInterval(this.pingTimer); this.pingTimer = null; }
+
   send(frame) {
     if (!this.loggedIn || !this.ws || this.ws.readyState !== WebSocket.OPEN) return false;
     const out = ProtocolMap.toServer(frame);
@@ -55,5 +71,5 @@ class WsTransport {
     return true;
   }
 
-  close() { this.closed = true; if (this.ws) this.ws.close(); }
+  close() { this.closed = true; this._stopPing(); if (this.ws) this.ws.close(); }
 }
