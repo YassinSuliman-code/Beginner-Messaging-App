@@ -91,17 +91,41 @@ END
 GO
 
 
-IF NOT EXISTS (SELECT 1 FROM sys.indexes
-               WHERE name = 'IX_Messages_Recipient_Seq' AND object_id = OBJECT_ID('dbo.Messages'))
-    CREATE INDEX IX_Messages_Recipient_Seq ON dbo.Messages (recipient_id, seq);
+IF NOT EXISTS
+(
+    SELECT 1
+    FROM sys.indexes
+    WHERE name = N'IX_Messages_Recipient_Seq'
+      AND object_id = OBJECT_ID(N'dbo.Messages', N'U')
+)
+BEGIN
+    CREATE INDEX IX_Messages_Recipient_Seq
+        ON dbo.Messages (recipient_id, seq);
+END;
 GO
 
-IF NOT EXISTS (SELECT 1 FROM sys.indexes
-               WHERE name = 'IX_Messages_Group_Seq' AND object_id = OBJECT_ID('dbo.Messages'))
-    CREATE INDEX IX_Messages_Group_Seq ON dbo.Messages (group_id, seq);
+IF NOT EXISTS
+(
+    SELECT 1
+    FROM sys.indexes
+    WHERE name = N'IX_Messages_Group_Seq'
+      AND object_id = OBJECT_ID(N'dbo.Messages', N'U')
+)
+BEGIN
+    CREATE INDEX IX_Messages_Group_Seq
+        ON dbo.Messages (group_id, seq);
+END;
 GO
 
-IF NOT EXISTS (SELECT 1 FROM sys.indexes
-               WHERE name = 'IX_Messages_Sender_Seq' AND object_id = OBJECT_ID('dbo.Messages'))
-    CREATE INDEX IX_Messages_Sender_Seq ON dbo.Messages (sender_id, seq);
+IF NOT EXISTS
+(
+    SELECT 1
+    FROM sys.indexes
+    WHERE name = N'IX_Messages_Sender_Seq'
+      AND object_id = OBJECT_ID(N'dbo.Messages', N'U')
+)
+BEGIN
+    CREATE INDEX IX_Messages_Sender_Seq
+        ON dbo.Messages (sender_id, seq);
+END;
 GO
