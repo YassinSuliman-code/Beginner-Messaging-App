@@ -32,6 +32,7 @@ async def websocket_handler(request: web.Request) -> web.WebSocketResponse:
     await ws.prepare(request)
 
     conn = WebSocketConnection(ws=ws, user_id=None)
+    conn.peer_ip = request.remote
     conn.start_writer()
     session = Session(conn)
 

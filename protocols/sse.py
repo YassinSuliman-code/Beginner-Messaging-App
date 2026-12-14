@@ -53,6 +53,7 @@ async def sse_events_handler(request: web.Request) -> web.StreamResponse:
 
     session_id = uuid.uuid4().hex
     conn = SseConnection(response=response, user_id=None)
+    conn.peer_ip = request.remote
     conn.start_writer()
     session = Session(conn)
 

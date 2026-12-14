@@ -67,6 +67,7 @@ async def tcp_client_handler(
     logger.info("TCP client connected: %s", peer)
 
     connection = TcpConnection(writer)
+    connection.peer_ip = peer[0] if peer else None
     connection.start_writer()
 
     session = Session(connection)
@@ -90,6 +91,7 @@ async def tcp_client_handler(
 
             except asyncio.TimeoutError:
                 logger.info("TCP login timeout: %s", peer)
+                break
 
             # Empty line means the client disconnected.
             if not line:
