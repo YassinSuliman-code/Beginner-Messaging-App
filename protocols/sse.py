@@ -11,6 +11,9 @@ logger = logging.getLogger(__name__)
 
 _sse_sessions: dict[str, dict] = {}
 
+KEEPALIVE_INTERVAL = 20.0   # seconds between ": keepalive" comments
+DISCONNECT_POLL = 1.0       # how often we check whether the client has gone
+
 
 class SseConnection(Connection):
     """Connection implementation that writes outbound JSON dicts as SSE events."""
@@ -59,11 +62,23 @@ async def sse_events_handler(request: web.Request) -> web.StreamResponse:
         open_payload = {"type": "stream_open", "session_id": session_id}
         await response.write(f"event: stream_open\ndata: {json.dumps(open_payload)}\n\n".encode("utf-8"))
 
+        since_keepalive = 0.0
         while conn.is_connected:
             try:
-                await asyncio.wait_for(conn.wait_until_closed(), timeout=20.0)
+                await asyncio.wait_for(conn.wait_until_closed(), timeout=DISCONNECT_POLL)
                 break
             except asyncio.TimeoutError:
+                pass
+
+            # Notice a closed socket right away instead of waiting for the next keepalive
+            # write to fail, so the dashboard count drops within about a second.
+            transport = request.transport
+            if transport is None or transport.is_closing():
+                break
+
+            since_keepalive += DISCONNECT_POLL
+            if since_keepalive >= KEEPALIVE_INTERVAL:
+                since_keepalive = 0.0
                 try:
                     await response.write(b": keepalive\n\n")
                 except Exception:
