@@ -62,14 +62,17 @@ class SseTransport {
     try { f = JSON.parse(data); } catch (err) { console.warn("Bad event", data); return; }
 
     if (f.type === "stream_open") {
-      this.sessionId = f.session_id;
+      const sid = f.session_id;
+      this.sessionId = sid;
       this._startPing();
+      // If the login POST fails (stale session, network blip, server error), nothing else
+      // would ever retry it, so drop this stream and let the normal reconnect start over.
       this._post({
         type: "login",
         username: this.creds.username,
         password: this.creds.password,
         last_seen_seq: this.getLastSeq(),
-      });
+      }).catch(() => { if (this.sessionId === sid) this._restartStream(); });
       return;
     }
     f = ProtocolMap.fromServer(f);
@@ -78,13 +81,17 @@ class SseTransport {
     this.messageCb(f);
   }
 
+  // Returns a promise that rejects on a network error or a non-2xx reply.
   _post(obj) {
-    fetch(`${this.base}/send`, {
+    return fetch(`${this.base}/send`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ...obj, session_id: this.sessionId }),
-    }).catch(() => {});   // no ack comes back, so the retry timer resends
+    }).then((res) => { if (!res.ok) throw new Error("HTTP " + res.status); return res; });
   }
+
+  // Abort the stream WITHOUT setting this.closed, so _open()'s reconnect logic runs.
+  _restartStream() { if (this.abort) this.abort.abort(); }
 
   // EventSource-style streams are receive-only, so the client heartbeat goes out as a POST.
   // The server resets its idle timer (CONNECTION_TIMEOUT = 90 s) when it receives it.
@@ -92,7 +99,7 @@ class SseTransport {
     this._stopPing();
     const every = (typeof CONFIG !== "undefined" && CONFIG.PING_INTERVAL_MS) || 25000;
     this.pingTimer = setInterval(() => {
-      if (this.sessionId) this._post({ type: "ping" });
+      if (this.sessionId) this._post({ type: "ping" }).catch(() => {});
     }, every);
   }
   _stopPing() { clearInterval(this.pingTimer); this.pingTimer = null; }
@@ -100,7 +107,7 @@ class SseTransport {
   send(frame) {
     if (!this.loggedIn || !this.sessionId) return false;
     const out = ProtocolMap.toServer(frame);
-    if (out) this._post(out);
+    if (out) this._post(out).catch(() => {});   // no ack comes back, so the retry timer resends
     return true;
   }
 
