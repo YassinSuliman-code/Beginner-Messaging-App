@@ -395,6 +395,9 @@ class Session:
             await self._send({"type": "login_error", "error": "Server error, please try again."})
             return
 
+        if self._state != AWAITING_LOGIN:
+            return      # closed, or already logged in, while the password check was running
+
         if user is None:
             stats.count("logins_failed")        # METRICS (Person 4)
             self._failed_logins += 1
