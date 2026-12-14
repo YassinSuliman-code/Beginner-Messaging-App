@@ -1,35 +1,32 @@
-// Protocol B transport: HTTP + SSE.
-// Receiving: one long-lived GET /events request; the server keeps sending events on it.
-// Sending: a separate POST /send for each message; the reply is the ack.
-// Same interface as WsTransport: connect(token), send(frame) -> bool, onMessage(cb), onStatus(cb), close()
+// Protocol B: HTTP + SSE. Receive on GET /events, send with POST /send.
+// Flow: stream_open (gives session_id) -> POST login -> login_ok on the stream.
 class SseTransport {
   constructor(base) {
     this.base = base;
-    this.getLastSeq = () => 0;   // ChatClient fills this in
-    this.delay = 2000;           // reconnect wait, doubles up to 10 s
+    this.delay = 2000;
     this.closed = false;
-    this.connected = false;
+    this.loggedIn = false;
+    this.sessionId = null;
+    this.getLastSeq = () => 0;
     this.messageCb = () => {};
     this.statusCb = () => {};
+    this.loginCb = () => {};
+    this.authErrorCb = () => {};
   }
   onMessage(cb) { this.messageCb = cb; }
   onStatus(cb) { this.statusCb = cb; }
-  connect(token) { this.token = token; this.closed = false; this._open(); }
+  onLogin(cb) { this.loginCb = cb; }
+  onAuthError(cb) { this.authErrorCb = cb; }
+
+  connect(creds) { this.creds = creds; this.closed = false; this._open(); }
 
   async _open() {
     this.abort = new AbortController();
     try {
-      // Replay is requested in the URL: "give me everything after last_seq".
-      const res = await fetch(`${this.base}/events?last_seq=${this.getLastSeq()}`, {
-        headers: { Authorization: `Bearer ${this.token}` },
-        signal: this.abort.signal,
-      });
+      const res = await fetch(`${this.base}/events`, { signal: this.abort.signal });
       if (!res.ok) throw new Error("HTTP " + res.status);
-      this.connected = true;
       this.delay = 2000;
-      this.statusCb("open");
 
-      // Read the stream. Events are separated by a blank line.
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buf = "";
@@ -43,45 +40,59 @@ class SseTransport {
           buf = buf.slice(i + 2);
         }
       }
-    } catch (err) {
-      // connection failed or dropped; fall through to reconnect
-    }
-    this.connected = false;
+    } catch (err) { /* dropped; reconnect below */ }
+
+    this.loggedIn = false;
+    this.sessionId = null;
     this.statusCb("closed");
     if (this.closed) return;
     setTimeout(() => { if (!this.closed) this._open(); }, this.delay);
     this.delay = Math.min(this.delay * 2, 10000);
   }
 
-  // One SSE event looks like:  event: sync_done   /   id: 5   /   data: {...json...}
   _handleEvent(block) {
-    let name = "message", data = "";
+    let data = "";
     for (const line of block.split("\n")) {
-      if (line.startsWith("event:")) name = line.slice(6).trim();
-      else if (line.startsWith("data:")) data += line.slice(5).trim();
+      if (line.startsWith("data:")) data += line.slice(5).trim();
     }
-    if (name === "sync_done") return this.messageCb({ type: "sync_done" });
-    try { if (data) this.messageCb(JSON.parse(data)); }
-    catch (err) { console.warn("Bad event", data); }
+    if (!data) return;                       // keepalive comment
+    let f;
+    try { f = JSON.parse(data); } catch (err) { console.warn("Bad event", data); return; }
+
+    if (f.type === "stream_open") {
+      this.sessionId = f.session_id;
+      this._post({
+        type: "login",
+        username: this.creds.username,
+        password: this.creds.password,
+        last_seen_seq: this.getLastSeq(),
+      });
+      return;
+    }
+    f = ProtocolMap.fromServer(f);
+    if (f.type === "login_ok") { this.loggedIn = true; this.loginCb(f); this.statusCb("open"); return; }
+    if (f.type === "login_error") { this.authErrorCb(f.error); this.close(); return; }
+    this.messageCb(f);
+  }
+
+  _post(obj) {
+    fetch(`${this.base}/send`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...obj, session_id: this.sessionId }),
+    }).catch(() => {});   // no ack comes back, so the retry timer resends
   }
 
   send(frame) {
-    if (frame.type === "sync") return true;   // not needed: replay was requested in the URL
-    if (!this.connected) return false;
-    fetch(`${this.base}/send`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${this.token}` },
-      body: JSON.stringify(frame),
-    })
-      .then((r) => r.json())
-      .then((ack) => this.messageCb(ack))     // the reply is the ack
-      .catch(() => {});                        // no ack arrives, so the retry timer resends
+    if (!this.loggedIn || !this.sessionId) return false;
+    const out = ProtocolMap.toServer(frame);
+    if (out) this._post(out);
     return true;
   }
 
   close() {
     this.closed = true;
-    this.connected = false;
+    this.loggedIn = false;
     if (this.abort) this.abort.abort();
   }
 }
