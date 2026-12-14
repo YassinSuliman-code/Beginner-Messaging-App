@@ -6,14 +6,18 @@ class ChatClient {
     this.pending = {};      // messages sent but not acked yet, by client_msg_id
     this.seen = new Set();  // client_msg_ids already on screen (client-side de-dup)
     this.lastSeq = 0;       // highest server seq number we have seen
-    this.storageKey = "outbox_" + me.user_id;
+    this.storageKey = "outbox_" + me.username;
     this.outbox = {};   // every message the server has not acked, including failed ones
   }
   start() {
     this.transport.onStatus((s) => { this.hooks.status(s); if (s === "open") this._onOpen(); });
     this.transport.onMessage((f) => this._onFrame(f));
     this.transport.getLastSeq = () => this.lastSeq;   // SSE needs this to ask for missed messages
-    this.transport.connect(this.me.user_id);
+    this.transport.onLogin((f) => {
+    this.me.user_id = f.user_id;   // real id from the server
+  if (this.hooks.loggedIn) this.hooks.loggedIn(f);});
+ this.transport.onAuthError((msg) => { if (this.hooks.authError) this.hooks.authError(msg); });
+    this.transport.connect({ username: this.me.username, password: this.me.password });
   }
   send(m) {
   this.seen.add(m.client_msg_id);
@@ -56,6 +60,9 @@ _save() {
     Object.keys(this.pending).forEach((id) => this._attempt(id));
   }
   _onFrame(f) {
+    if (!["message", "ack", "sync_done"].includes(f.type)) {
+  if (this.hooks.other) this.hooks.other(f);   // user_list, group_list, group_created, error...
+  return;}
     if (f.type === "message" && f.seq > this.lastSeq) this.lastSeq = f.seq;
     const p = this.pending[f.client_msg_id];
     if (p && (f.type === "ack" || f.type === "message")) {  // an echo of our own message also counts as an ack
