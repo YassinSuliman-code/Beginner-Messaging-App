@@ -44,6 +44,10 @@ async def health_check(request: web.Request):
 
 
 
+async def client_index(request: web.Request):
+    """Open the messaging UI from the server root URL."""
+    raise web.HTTPFound("/client/index.html")
+
 async def on_startup(app: web.Application):
     """Start background tasks and the TCP listener."""
 
@@ -107,6 +111,7 @@ def create_app() -> web.Application:
     app = web.Application()
 
     app.router.add_get("/health", health_check)
+    app.router.add_get("/", client_index)
     dashboard.register_routes(app)
 
     app.router.add_get("/ws", websocket_handler)

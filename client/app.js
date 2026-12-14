@@ -118,6 +118,53 @@ function sendMessage(text) {
 // Hand a message to the reliability layer: it sends, waits for the ack, retries.
 function deliver(m) { m.status = "sending"; client.send(m); refresh(); }
 
+$("register-btn").onclick = () => {
+  const form = $("login-form");
+  if (!form.reportValidity()) return;
+
+  const button = $("register-btn");
+  const username = $("username").value.trim();
+  const password = $("password").value;
+  let finished = false;
+  let socket;
+
+  const finish = (message, logIn = false) => {
+    if (finished) return;
+    finished = true;
+    button.disabled = false;
+    if (message) $("login-msg").textContent = message;
+    if (socket) socket.close();
+    if (logIn) form.requestSubmit();
+  };
+
+  button.disabled = true;
+  $("login-msg").textContent = "Creating account…";
+
+  try {
+    socket = new WebSocket(CONFIG.WS_URL);
+  } catch (error) {
+    finish("Could not connect to the server.");
+    return;
+  }
+
+  socket.onopen = () => socket.send(JSON.stringify({
+    type: "register", username, password
+  }));
+  socket.onmessage = (event) => {
+    let frame;
+    try { frame = JSON.parse(event.data); }
+    catch (error) { finish("The server returned an invalid response."); return; }
+
+    if (frame.type === "register_ok") finish("", true);
+    else if (frame.type === "register_error" || frame.type === "error") {
+      finish(frame.error || "Registration failed.");
+    }
+  };
+  socket.onerror = () => finish("Could not connect to the server.");
+  socket.onclose = () => {
+    if (!finished) finish("Connection closed before registration completed.");
+  };
+};
 /* ---------- wiring ---------- */
 $("login-form").onsubmit = (e) => {
   e.preventDefault();

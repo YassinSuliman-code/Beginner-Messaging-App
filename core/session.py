@@ -236,6 +236,41 @@ class Session:
             "added": added      # False means they were already a member
         })
 
+        await self._send_group_list(new_user_id)
+
+    async def _send_rosters(self):
+        """Send this user contacts and groups after login."""
+        try:
+            users, user_groups = await asyncio.gather(
+                asyncio.to_thread(database.get_all_users),
+                asyncio.to_thread(database.get_user_groups, self.user_id)
+            )
+        except database.StorageError:
+            logger.exception("Could not load rosters for user %s", self.user_id)
+            await self._send({
+                "type": "error",
+                "error": "Unable to load contacts and groups."
+            })
+            return
+
+        await self._send({"type": "user_list", "users": users})
+        await self._send({"type": "group_list", "groups": user_groups})
+
+    async def _send_group_list(self, user_id):
+        """Refresh group lists for the users active connections."""
+        try:
+            user_groups = await asyncio.to_thread(database.get_user_groups, user_id)
+        except database.StorageError:
+            logger.exception("Could not load groups for user %s", user_id)
+            return
+
+        event = {"type": "group_list", "groups": user_groups}
+        for connection in registry.get_user_connections(user_id):
+            try:
+                await connection.send(event)
+            except Exception:
+                logger.exception("Could not send group list to user %s", user_id)
+
     async def _handle_register(self, payload):
         username = payload.get("username")
         password = payload.get("password")
@@ -346,3 +381,4 @@ class Session:
         last_seq = await sync_user(self.user_id, last_seq, self.connection)
 
         await self._send({"type": "sync_complete", "last_seq": last_seq})
+        await self._send_rosters()
