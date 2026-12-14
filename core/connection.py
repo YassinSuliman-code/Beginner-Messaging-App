@@ -105,7 +105,7 @@ class Connection(ABC):
                     # the JSON size of the message (an estimate of the bytes sent).
                     stats.count("messages_sent", self.protocol)
                     try:
-                        stats.count("bytes_out", self.protocol, len(json.dumps(data)))
+                      stats.count("bytes_out", self.protocol, len(json.dumps(data).encode("utf-8")))
                     except (TypeError, ValueError):
                         pass
                 finally:

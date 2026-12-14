@@ -48,6 +48,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import asyncio
+import json
 import logging
 import time
 
@@ -136,6 +137,12 @@ class Session:
 
         # METRICS (Person 4): one decoded message arrived from this protocol.
         stats.count("frames_in", self.connection.protocol)
+                # METRICS (Person 4): size of the incoming message, re-encoded as JSON (an estimate).
+        try:
+            stats.count("bytes_in", self.connection.protocol,
+                        len(json.dumps(payload).encode("utf-8")))
+        except (TypeError, ValueError):
+            pass
 
         try:
             await self._dispatch(payload)
