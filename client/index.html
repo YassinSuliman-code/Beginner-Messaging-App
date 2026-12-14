@@ -12,16 +12,18 @@
   <main id="login" class="screen active">
     <form id="login-form">
       <h1>NETM Chat</h1>
-      <p class="hint">Mock mode: any name works. No server is used yet.</p>
+      <p class="hint">Enter a username and a password (8+ characters).</p>
       <label>Username <input id="username" autocomplete="off" minlength="3" maxlength="20" required></label>
-      <label>Password <input id="password" type="password"></label>
+      <label>Password <input id="password" type="password" minlength="8" required></label>
       <label>Protocol
         <select id="protocol">
           <option value="ws">A: WebSocket</option>
           <option value="sse">B: HTTP + SSE</option>
         </select>
       </label>
+      <p id="login-msg" class="error"></p>
       <button type="submit">Log in</button>
+      <button type="button" id="register-btn">Register</button>
     </form>
   </main>
 
@@ -39,7 +41,7 @@
     </header>
     <div id="messages"></div>
     <form id="send-form">
-      <input id="text" placeholder="Type a message" maxlength="4000" autocomplete="off">
+      <textarea id="text" rows="1" placeholder="Type a message" maxlength="4000" autocomplete="off"></textarea>
       <button type="submit">Send</button>
     </form>
   </main>
@@ -59,7 +61,7 @@
   </main>
 
   <script src="js/config.js"></script>
-  <script src="js/mock-data.js"></script>
+  <script src="js/protocol-map.js"></script>
   <script src="js/transport-ws.js"></script>
   <script src="js/transport-sse.js"></script>
   <script src="js/reliability.js"></script>
