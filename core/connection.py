@@ -14,6 +14,7 @@ class Connection(ABC):
     def __init__(self, user_id, protocol):
         self.user_id = user_id
         self.protocol = protocol
+        self.peer_ip = None             # set by the protocol handler; used for login rate limiting
 
         self.is_connected = True
         self.last_seen = time.monotonic()   # updated by touch(); read by the heartbeat monitor

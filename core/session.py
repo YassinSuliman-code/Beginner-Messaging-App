@@ -63,6 +63,12 @@ logger = logging.getLogger(__name__)
 # Settings
 # --------------------------------------------------------------------------
 MAX_LOGIN_ATTEMPTS = 5      # wrong passwords allowed on one connection before it is closed
+LOGIN_DEADLINE = 30         # seconds a new connection may stay logged out before it is closed
+
+# Failed-login limits across ALL connections (opening a new connection does not reset them).
+LOGIN_FAIL_WINDOW = 60      # seconds that a failed attempt counts for
+MAX_FAILS_PER_USERNAME = 10
+MAX_FAILS_PER_IP = 30
 
 # Session states
 AWAITING_LOGIN = "awaiting_login"
@@ -70,6 +76,26 @@ ACTIVE = "active"
 CLOSED = "closed"
 
 # Username/password rules live in auth.py (validate_credentials): one place only.
+
+_failed_logins_by_key = {}  # ("user", name) / ("ip", address) -> list of time.monotonic() stamps
+
+
+def _recent_failures(key):
+    """Failures for `key` inside the window. Drops old stamps (and empty keys)."""
+    cutoff = time.monotonic() - LOGIN_FAIL_WINDOW
+    stamps = [t for t in _failed_logins_by_key.get(key, ()) if t > cutoff]
+    if stamps:
+        _failed_logins_by_key[key] = stamps
+    else:
+        _failed_logins_by_key.pop(key, None)
+    return len(stamps)
+
+
+def _record_failure(key):
+    _failed_logins_by_key.setdefault(key, []).append(time.monotonic())
+    if len(_failed_logins_by_key) > 10000:      # keep memory bounded under a spray attack
+        for k in list(_failed_logins_by_key):
+            _recent_failures(k)
 
 
 class Session:
@@ -83,6 +109,14 @@ class Session:
         self._state = AWAITING_LOGIN
         self._registered = False       # is this connection in the registry right now?
         self._failed_logins = 0
+
+        # A connection that never logs in is not in the registry, so the heartbeat monitor
+        # cannot see it. This deadline closes it instead.
+        self._login_deadline_task = None
+        try:
+            self._login_deadline_task = asyncio.get_running_loop().create_task(self._login_deadline())
+        except RuntimeError:           # no running loop (for example a unit test): skip the deadline
+            pass
 
     # ----------------------------------------------------------------------
     # Public API (what Person 2 calls)
@@ -118,6 +152,7 @@ class Session:
             return
 
         self._state = CLOSED
+        self._cancel_login_deadline()
 
         # Remove from the registry so nobody tries to deliver to a dead connection.
         if self._registered:
@@ -133,6 +168,33 @@ class Session:
     # ----------------------------------------------------------------------
     # Internals
     # ----------------------------------------------------------------------
+    async def _login_deadline(self):
+        await asyncio.sleep(LOGIN_DEADLINE)
+        if self._state == AWAITING_LOGIN:
+            stats.count("login_timeouts", self.connection.protocol)
+            logger.info("Closing a connection that did not log in within %ss", LOGIN_DEADLINE)
+            await self.close()
+
+    def _cancel_login_deadline(self):
+        task = self._login_deadline_task
+        self._login_deadline_task = None
+        if task is not None and task is not asyncio.current_task():
+            task.cancel()
+
+    def _login_keys(self, username):
+        keys = [("user", username.strip().lower())]
+        peer_ip = getattr(self.connection, "peer_ip", None)
+        if peer_ip:
+            keys.append(("ip", peer_ip))
+        return keys
+
+    def _login_blocked(self, username):
+        for kind, value in self._login_keys(username):
+            limit = MAX_FAILS_PER_USERNAME if kind == "user" else MAX_FAILS_PER_IP
+            if _recent_failures((kind, value)) >= limit:
+                return True
+        return False
+
     async def _send(self, data):
         """Send a dict to this client. Returns True on success. Never raises."""
 
@@ -316,6 +378,12 @@ class Session:
             await self._send({"type": "login_error", "error": "Invalid last_seen_seq."})
             return
 
+        # Cheap check BEFORE the slow password hash, so guessing cannot also burn server CPU.
+        if self._login_blocked(username):
+            stats.count("logins_blocked", self.connection.protocol)
+            await self._send({"type": "login_error", "error": "Too many failed attempts. Try again in a minute."})
+            return
+
         try:
             # METRICS (Person 4): time the login (password hashing is slow on purpose).
             started = time.perf_counter()
@@ -330,6 +398,8 @@ class Session:
         if user is None:
             stats.count("logins_failed")        # METRICS (Person 4)
             self._failed_logins += 1
+            for key in self._login_keys(username):
+                _record_failure(key)
             await self._send({"type": "login_error", "error": "Invalid username or password."})
 
             # Basic brute-force guard: too many wrong passwords on one connection.
@@ -341,6 +411,8 @@ class Session:
         self.user_id = user["user_id"]
         self.username = user["username"]
         self._state = ACTIVE
+        self._cancel_login_deadline()
+        _failed_logins_by_key.pop(("user", username.strip().lower()), None)   # fresh start after success
         stats.count("logins_ok", self.connection.protocol)   # METRICS (Person 4)
 
         # The connection was created before we knew who it was. The heartbeat monitor
