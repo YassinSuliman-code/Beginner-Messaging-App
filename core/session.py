@@ -1,25 +1,9 @@
 """
-session.py - the life of ONE client connection, from connect to disconnect.
-
-    router.py  = what happens to ONE message after the user is logged in
-    session.py = everything around it: log in, sync, go live, clean up on disconnect
-
 States
 ------
     awaiting_login --(login ok)--> active --(disconnect / too many bad logins)--> closed
 
-How Person 2's protocol handlers use it (same 5 lines for every protocol):
-
-    session = Session(connection)             # connection implements core.connection.Connection
-    try:
-        async for payload in decoded_messages:    # their code turns raw data into dicts
-            await session.handle_incoming(payload)
-    finally:
-        await session.close()                 # runs on clean close, crash, or dropped Wi-Fi
-
-handle_incoming never raises, so one bad message can't kill the connection loop.
-
-Messages the CLIENT sends (all dicts with a "type" field)
+Messages the CLIENT sends
 ---------------------------------------------------------
     {"type": "register", "username": ..., "password": ...}
     {"type": "login", "username": ..., "password": ..., "last_seen_seq": 0}
@@ -44,7 +28,6 @@ Messages the SERVER sends back
 import sys
 from pathlib import Path
 
-# Put the project root on the path BEFORE importing project modules.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import asyncio
@@ -63,11 +46,10 @@ logger = logging.getLogger(__name__)
 # --------------------------------------------------------------------------
 # Settings
 # --------------------------------------------------------------------------
-MAX_LOGIN_ATTEMPTS = 5      # wrong passwords allowed on one connection before it is closed
-LOGIN_DEADLINE = 30         # seconds a new connection may stay logged out before it is closed
+MAX_LOGIN_ATTEMPTS = 5    
+LOGIN_DEADLINE = 30         
 
-# Failed-login limits across ALL connections (opening a new connection does not reset them).
-LOGIN_FAIL_WINDOW = 60      # seconds that a failed attempt counts for
+LOGIN_FAIL_WINDOW = 60  
 MAX_FAILS_PER_USERNAME = 10
 MAX_FAILS_PER_IP = 30
 
@@ -76,9 +58,8 @@ AWAITING_LOGIN = "awaiting_login"
 ACTIVE = "active"
 CLOSED = "closed"
 
-# Username/password rules live in auth.py (validate_credentials): one place only.
 
-_failed_logins_by_key = {}  # ("user", name) / ("ip", address) -> list of time.monotonic() stamps
+_failed_logins_by_key = {}  # ("user", name) / ("ip", address)
 
 
 def _recent_failures(key):
@@ -120,7 +101,7 @@ class Session:
             pass
 
     # ----------------------------------------------------------------------
-    # Public API (what Person 2 calls)
+    # Public API
     # ----------------------------------------------------------------------
     @property
     def is_authenticated(self):

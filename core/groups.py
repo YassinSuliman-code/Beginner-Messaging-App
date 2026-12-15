@@ -1,24 +1,12 @@
-"""
-groups.py - the RULES for group actions (who may do what).
-
-database.py only stores and fetches rows; the decisions live here:
-    * anyone logged in can create a group (and becomes its creator and first member)
-    * ONLY the creator can add members
-
-These functions are blocking (they call the database), so Session runs them with
-asyncio.to_thread. Every GroupError message is safe to show to the client.
-"""
-
 import sys
 from pathlib import Path
 
-# Put the project root on the path BEFORE importing project modules.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import DB.database as database
 
-GROUP_NAME_MAX_LENGTH = 100     # matches NVARCHAR(100) in the schema
-USER_ID_LENGTH = 6              # matches CHAR(6) in the schema
+GROUP_NAME_MAX_LENGTH = 100
+USER_ID_LENGTH = 6         
 
 
 class GroupError(Exception):
@@ -36,7 +24,6 @@ def create_group_for_user(user_id, group_name):
     if len(group_name) > GROUP_NAME_MAX_LENGTH:
         raise GroupError(f"Group name must be at most {GROUP_NAME_MAX_LENGTH} characters.")
 
-    # database.create_group also adds the creator as the first member (one transaction).
     group_id = database.create_group(group_name, user_id)
 
     return {"group_id": group_id, "group_name": group_name}

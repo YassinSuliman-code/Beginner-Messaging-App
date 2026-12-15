@@ -480,7 +480,6 @@ def create_group(group_name, created_by):
         cursor = connection.cursor()
 
         try:
-            # Create the group and retrieve its automatically generated ID.
             cursor.execute(
                 """
                 INSERT INTO dbo.Chatgroups (group_name, created_by)
@@ -492,7 +491,6 @@ def create_group(group_name, created_by):
 
             group_id = cursor.fetchone().group_id
 
-            # Add the creator as the first group member.
             cursor.execute(
                 """
                 INSERT INTO dbo.ChatgroupMembers (group_id, user_id)
@@ -501,7 +499,6 @@ def create_group(group_name, created_by):
                 (group_id, created_by)
             )
 
-            # Save both inserts together.
             connection.commit()
 
             return group_id
@@ -539,11 +536,9 @@ def add_group_member(group_id, user_id):
             except pyodbc.IntegrityError as e:
                 _safe_rollback(connection)
 
-                # Primary-key violation means the user is already in the group.
                 if _is_member_duplicate(e):
                     return False
 
-                # Anything else (bad group_id / user_id foreign key, ...) is a real failure.
                 raise StorageError(
                     f"Failed to add group member: {e}"
                 ) from e
@@ -581,7 +576,6 @@ def get_group_members(group_id):
 
             rows = cursor.fetchall()
 
-            # End the read transaction
             connection.commit()
 
             return [
