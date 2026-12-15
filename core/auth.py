@@ -130,7 +130,6 @@ def register_user(username, password):
 def login_user(username, password):
     """Verify login credentials and return user info, or None."""
 
-    # Same trimming as registration, so " alice " can still log in as "alice".
     if isinstance(username, str):
         username = username.strip()
 
@@ -155,13 +154,7 @@ def login_user(username, password):
 
 
 # Async versions for use inside the server's event loop.
-#
-# PBKDF2 with 600,000 iterations takes a few hundred milliseconds of pure CPU, and
-# the database calls block too. Calling the plain functions above directly from an
-# async handler would freeze every connected client during each login/registration.
-# These wrappers run the same code in a worker thread instead. The plain versions
-# stay as they are, so tests and scripts can still call them normally.
-#
+# PBKDF2 with 600,000 iterations 
 # Usage in an async handler:   user = await login_user_async(username, password)
 async def register_user_async(username, password):
     """Async version of register_user. Raises the same exceptions."""
