@@ -88,7 +88,7 @@ tests/            load tests, stand-in server, TCP test client
 ```
 
 ## 8. Team contributions
-- **Yassin Soliman** server core, storage, acknowledgements, replay, registration and database
-- **Mohammed Tarik** message format, protocols, group chat (server)
+- **Yassin Soliman:** server core, storage, acknowledgements, replay, registration and database
+- **Mohammed Tarik:** message format, protocols, group chat (server)
 - **Amro Khalid:** client interface and client reliability
-- **Hussein Waleed** network setup, metrics and dashboard, tests and experiments, documentation
+- **Hussein Waleed:** network setup, metrics and dashboard, tests and experiments, documentation
