@@ -23,7 +23,6 @@ def remove_connection(user_id, connection):
 
     user_connections.remove(connection)
 
-    # Remove the user from the registry if they have no connections left.
     if not user_connections:
         del _connections[user_id]
 

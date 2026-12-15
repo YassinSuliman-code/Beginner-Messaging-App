@@ -8,7 +8,6 @@
 </head>
 <body>
   <div id="conn-banner" hidden>Offline. Reconnecting…</div>
-  <!-- Screen 1: login -->
   <main id="login" class="screen active">
     <form id="login-form">
       <h1>NETM Chat</h1>
@@ -27,13 +26,11 @@
     </form>
   </main>
 
-  <!-- Screen 2: conversation list (contacts + groups) -->
   <main id="list" class="screen">
       <header><h2>Chats</h2><span id="me-label"></span><button id="new-group" type="button">+ Group</button></header>
     <ul id="chat-list"></ul>
   </main>
 
-  <!-- Screen 3: one chat log + send box -->
   <main id="chat" class="screen">
     <header>
       <button id="back" aria-label="Back to chats">&larr;</button>
@@ -45,7 +42,6 @@
       <button type="submit">Send</button>
     </form>
   </main>
-    <!-- Screen 4: create a group -->
   <main id="newgroup" class="screen">
     <header>
       <button id="ng-back" type="button" aria-label="Back to chats">&larr;</button>

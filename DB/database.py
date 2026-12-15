@@ -30,9 +30,6 @@ _lock = threading.Lock()
 _MESSAGE_DUPLICATE_CONSTRAINT = "UQ_Messages_Sender_ClientMsg"
 
 
-# --------------------------------------------------------------------------
-# Small helpers
-# --------------------------------------------------------------------------
 def _safe_rollback(connection):
     """Roll back without ever raising (the connection may already be dead)."""
     try:
@@ -52,9 +49,6 @@ def _is_member_duplicate(error):
     return "PRIMARY KEY constraint" in message and "ChatgroupMembers" in message
 
 
-# --------------------------------------------------------------------------
-# Connection management
-# --------------------------------------------------------------------------
 def get_connection():
     """Return the shared connection, opening it (or reopening it if it dropped).
 
@@ -63,7 +57,6 @@ def get_connection():
 
     global _connection
 
-    # Check if an existing connection is still usable
     if _connection is not None:
         try:
             cursor = _connection.cursor()
@@ -74,7 +67,6 @@ def get_connection():
             return _connection
 
         except pyodbc.Error:
-            # Close the old connection if it has dropped
             try:
                 _connection.close()
             except pyodbc.Error:
@@ -116,9 +108,6 @@ def close():
                 _connection = None
 
 
-# --------------------------------------------------------------------------
-# Users
-# --------------------------------------------------------------------------
 
 def create_user(username, password_hash, salt):
     """Insert a new user and return the generated 6-character user_id."""
@@ -131,7 +120,6 @@ def create_user(username, password_hash, salt):
         cursor = connection.cursor()
 
         try:
-            # Check whether the username is already registered
             cursor.execute(
                 "SELECT 1 FROM dbo.Users WHERE username = ?",
                 (username,)
@@ -140,14 +128,12 @@ def create_user(username, password_hash, salt):
             if cursor.fetchone():
                 raise UsernameTaken(f"Username '{username}' is already taken.")
 
-            # Generate an ID and retry if it already exists
             while True:
                 user_id = ''.join(
                     secrets.choice(characters)
                     for _ in range(config.USER_ID_LENGTH)
                 )
 
-                # Check whether the generated ID already exists
                 cursor.execute(
                     "SELECT 1 FROM dbo.Users WHERE user_id = ?",
                     (user_id,)
@@ -157,7 +143,6 @@ def create_user(username, password_hash, salt):
                     continue
 
                 try:
-                    # Insert the new user
                     cursor.execute(
                         """
                         INSERT INTO dbo.Users
@@ -167,13 +152,11 @@ def create_user(username, password_hash, salt):
                         (user_id, username, password_hash, salt)
                     )
 
-                    # Save the transaction
                     connection.commit()
 
                     return user_id
 
                 except pyodbc.Error:
-                    # Undo the failed insertion
                     connection.rollback()
 
                     # Check whether another request registered this username
@@ -198,7 +181,6 @@ def create_user(username, password_hash, salt):
                         connection.rollback()
                         continue
 
-                    # The error was caused by something else
                     raise
 
         except UsernameTaken:
@@ -232,14 +214,11 @@ def get_user_by_username(username):
 
             row = cursor.fetchone()
 
-            # End the read transaction
             connection.commit()
 
-            # Username does not exist
             if row is None:
                 return None
 
-            # Convert the result into a dictionary
             return {
                 "user_id": row.user_id.strip(),
                 "username": row.username,
@@ -276,7 +255,6 @@ def get_user_by_id(user_id):
 
             row = cursor.fetchone()
 
-            # End the read transaction
             connection.commit()
 
             if row is None:
@@ -297,14 +275,10 @@ def get_user_by_id(user_id):
             cursor.close()
 
 
-# --------------------------------------------------------------------------
-# Messages
-# --------------------------------------------------------------------------
 def store_message(client_msg_id, sender_id, recipient_id, group_id,
                   message_text, msg_type="text"):
     """Store a message and return {'seq', 'sent_at', 'duplicate'}."""
 
-    # Exactly one target must be provided.
     if (recipient_id is None) == (group_id is None):
         raise ValueError(
             "Exactly one of recipient_id or group_id must be provided."
@@ -367,7 +341,6 @@ def store_message(client_msg_id, sender_id, recipient_id, group_id,
 
             row = cursor.fetchone()
 
-            # End the read transaction
             connection.commit()
 
             if row is None:
@@ -436,7 +409,6 @@ def get_messages_after(user_id, last_seq, limit=config.REPLAY_BATCH_LIMIT):
 
             rows = cursor.fetchall()
 
-            # End the read transaction
             connection.commit()
 
             return [
@@ -469,9 +441,6 @@ def get_messages_after(user_id, last_seq, limit=config.REPLAY_BATCH_LIMIT):
             cursor.close()
 
 
-# --------------------------------------------------------------------------
-# Groups
-# --------------------------------------------------------------------------
 def create_group(group_name, created_by):
     """Create a group, add the creator as its first member, return group_id."""
 
@@ -612,7 +581,6 @@ def is_group_member(group_id, user_id):
 
             found = cursor.fetchone() is not None
 
-            # End the read transaction
             connection.commit()
 
             return found
@@ -646,7 +614,6 @@ def get_group_by_id(group_id):
 
             row = cursor.fetchone()
 
-            # End the read transaction
             connection.commit()
 
             if row is None:

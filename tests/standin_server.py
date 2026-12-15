@@ -18,10 +18,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-# --------------------------------------------------------------------------
 # 1. Fake database. Installed into sys.modules BEFORE any core module is imported,
 #    so "import DB.database as database" in the team's code picks up this one.
-# --------------------------------------------------------------------------
 class StorageError(Exception):
     pass
 
@@ -135,7 +133,6 @@ def close():
     pass
 
 
-# config.py is currently missing from the repo; supply the one value sync.py needs.
 if not (Path(__file__).resolve().parent.parent / "config.py").exists():
     sys.modules["config"] = types.SimpleNamespace(REPLAY_BATCH_LIMIT=500)
 
@@ -152,9 +149,7 @@ _package.database = _fake
 sys.modules["DB"] = _package
 sys.modules["DB.database"] = _fake
 
-# --------------------------------------------------------------------------
 # 2. The team's real code (imported AFTER the fake database is in place)
-# --------------------------------------------------------------------------
 from aiohttp import web                         # noqa: E402
 
 from core import groups                         # noqa: E402

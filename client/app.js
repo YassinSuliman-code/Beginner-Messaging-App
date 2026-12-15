@@ -1,13 +1,10 @@
 
-// real transport (WebSocket / HTTP+SSE) later. Everything else should stay.
 const $ = (id) => document.getElementById(id);
-// Mock accounts until the real login exists (user_id matches the fake server).
 let ACCOUNTS = [];   // other users, filled by the server's user_list
 let pendingGroup = null;   // member ids waiting for group_created
 let client = null; // ChatClient, created at login
 const state = { me: null, messages: [], groups: [], active: null, nextSeq: 100 };
 
-/* ---------- helpers ---------- */
 // crypto.randomUUID only exists on HTTPS/localhost, so phones opening
 // http://192.168.x.x need this fallback. The DB column requires a valid UUID.
 function uuid() {
@@ -24,7 +21,6 @@ function show(id) {
   document.querySelectorAll(".screen").forEach((s) => s.classList.toggle("active", s.id === id));
 }
 
-/* ---------- chats: one per contact and per group ---------- */
 // A chat key identifies one separate conversation log.
 const keyOf = (m) => (m.group_id != null ? "g" + m.group_id : "u" + (m.from_user === state.me.user_id ? m.to_user : m.from_user));
 
@@ -38,7 +34,6 @@ const logOf = (key) =>
     .filter((m) => keyOf(m) === key)
     .sort((a, b) => (a.seq ?? Infinity) - (b.seq ?? Infinity));
 
-/* ---------- rendering ---------- */
 function renderList() {
   const ul = $("chat-list");
   ul.innerHTML = "";
@@ -92,7 +87,6 @@ function refresh() {
   if (state.active) renderChat();
 }
 
-/* ---------- actions ---------- */
 function openChat(c) {
   state.active = c;
   $("chat-title").textContent = c.title;
@@ -115,7 +109,6 @@ function sendMessage(text) {
   deliver(m);
 }
 
-// Hand a message to the reliability layer: it sends, waits for the ack, retries.
 function deliver(m) { m.status = "sending"; client.send(m); refresh(); }
 
 $("register-btn").onclick = () => {
@@ -165,7 +158,6 @@ $("register-btn").onclick = () => {
     if (!finished) finish("Connection closed before registration completed.");
   };
 };
-/* ---------- wiring ---------- */
 $("login-form").onsubmit = (e) => {
   e.preventDefault();
   $("login-msg").textContent = "";
@@ -225,8 +217,6 @@ $("text").addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("send-form").requestSubmit(); }
 });
 
-/* ---------- create group ---------- */
-// Later: replace the body with  POST /groups {group_name, member_ids}  and use the returned group_id.
 
 
 $("new-group").onclick = () => {

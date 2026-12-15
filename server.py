@@ -51,7 +51,6 @@ async def client_index(request: web.Request):
 async def on_startup(app: web.Application):
     """Start background tasks and the TCP listener."""
 
-    # Start raw TCP listener.
     app["tcp_server"] = await asyncio.start_server(
         tcp_client_handler,
         host=TCP_HOST,
@@ -59,7 +58,6 @@ async def on_startup(app: web.Application):
         limit=MAX_TCP_FRAME_BYTES
     )
 
-    # Start heartbeat monitor.
     app["heartbeat_task"] = asyncio.create_task(
         heartbeat_monitor()
     )
@@ -77,17 +75,14 @@ async def on_startup(app: web.Application):
 async def on_cleanup(app: web.Application):
     """Stop TCP listener, heartbeat and database connections."""
 
-    # 1. Stop accepting new TCP connections.
     tcp_server = app.get("tcp_server")
 
     if tcp_server is not None:
         tcp_server.close()
         await tcp_server.wait_closed()
 
-    # 2. Close existing TCP client connections.
     await close_tcp_connections()
 
-    # 3. Stop heartbeat monitor.
     heartbeat_task = app.get("heartbeat_task")
 
     if heartbeat_task is not None:
@@ -98,7 +93,6 @@ async def on_cleanup(app: web.Application):
         except asyncio.CancelledError:
             pass
 
-    # 4. Close database connection.
     await asyncio.to_thread(database.close)
 
     logging.info("Messaging server shut down successfully.")

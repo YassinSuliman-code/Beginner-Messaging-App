@@ -5,12 +5,10 @@ GO
 USE TextingAppDB;
 GO
 
--- ---------------------------------------------------------------------
 -- Users
 -- user_id is a 6-character ID, it's generated in python.
 -- password_hash = hex of 32 bytes (64 chars)
 -- salt = hex of 16 bytes (32 chars).
--- ---------------------------------------------------------------------
 IF OBJECT_ID('dbo.Users', 'U') IS NULL
 BEGIN
     CREATE TABLE dbo.Users (
@@ -24,9 +22,7 @@ BEGIN
 END
 GO
 
--- ---------------------------------------------------------------------
 -- Chatgroups
--- ---------------------------------------------------------------------
 IF OBJECT_ID('dbo.Chatgroups', 'U') IS NULL
 BEGIN
     CREATE TABLE dbo.Chatgroups (
@@ -40,12 +36,10 @@ BEGIN
 END
 GO
 
--- ---------------------------------------------------------------------
 -- Messages
 -- seq is the global, increasing server sequence number.
 -- (sender_id, client_msg_id) is UNIQUE.
 -- Exactly one of recipient_id / group_id must be set.
--- ---------------------------------------------------------------------
 IF OBJECT_ID('dbo.Messages', 'U') IS NULL
 BEGIN
     CREATE TABLE dbo.Messages (
@@ -74,9 +68,7 @@ BEGIN
 END
 GO
 
--- ---------------------------------------------------------------------
 -- ChatgroupMembers
--- ---------------------------------------------------------------------
 IF OBJECT_ID('dbo.ChatgroupMembers', 'U') IS NULL
 BEGIN
     CREATE TABLE dbo.ChatgroupMembers (

@@ -168,9 +168,6 @@ class SseClient(Client):
 CLIENT_CLASS = Client       # changed to SseClient by --protocol sse
 
 
-# --------------------------------------------------------------------------
-# Tests
-# --------------------------------------------------------------------------
 async def test_latency(http, url, count):
     (a, b), logins = await make_clients(http, url, 2, "lat")
     acks, deliveries = [], []

@@ -10,7 +10,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import DB.database as database
 
 
-# Password hashing settings
 HASH_ALGORITHM = "sha256"
 PBKDF2_ITERATIONS = 600_000
 SALT_LENGTH = 16  # 16 bytes = 32 hexadecimal characters
@@ -28,13 +27,10 @@ def hash_password(password):
     if not isinstance(password, str) or not password:
         raise ValueError("Password must be a non-empty string.")
 
-    # Generate a cryptographically secure random salt.
     salt = secrets.token_hex(SALT_LENGTH)
 
-    # Convert the hexadecimal salt into bytes.
     salt_bytes = bytes.fromhex(salt)
 
-    # Derive the password hash using PBKDF2.
     password_hash = hashlib.pbkdf2_hmac(
         HASH_ALGORITHM,
         password.encode("utf-8"),
@@ -54,7 +50,6 @@ def verify_password(password, salt, stored_hash):
     try:
         salt_bytes = bytes.fromhex(salt)
 
-        # Recreate the hash using the original salt.
         calculated_hash = hashlib.pbkdf2_hmac(
             HASH_ALGORITHM,
             password.encode("utf-8"),
@@ -62,7 +57,6 @@ def verify_password(password, salt, stored_hash):
             PBKDF2_ITERATIONS
         ).hex()
 
-        # Compare hashes using a constant-time comparison.
         return hmac.compare_digest(calculated_hash, stored_hash)
 
     except (ValueError, TypeError):
@@ -154,14 +148,12 @@ def login_user(username, password):
     if not password_is_valid:
         return None
 
-    # Return only information needed by the application.
     return {
         "user_id": user["user_id"],
         "username": user["username"]
     }
 
 
-# --------------------------------------------------------------------------
 # Async versions for use inside the server's event loop.
 #
 # PBKDF2 with 600,000 iterations takes a few hundred milliseconds of pure CPU, and
@@ -171,7 +163,6 @@ def login_user(username, password):
 # stay as they are, so tests and scripts can still call them normally.
 #
 # Usage in an async handler:   user = await login_user_async(username, password)
-# --------------------------------------------------------------------------
 async def register_user_async(username, password):
     """Async version of register_user. Raises the same exceptions."""
     return await asyncio.to_thread(register_user, username, password)

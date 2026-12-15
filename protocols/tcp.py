@@ -93,7 +93,6 @@ async def tcp_client_handler(
                 logger.info("TCP login timeout: %s", peer)
                 break
 
-            # Empty line means the client disconnected.
             if not line:
                 break
 
@@ -111,8 +110,6 @@ async def tcp_client_handler(
                 })
                 continue
 
-            # Authentication, routing and synchronization
-            # are handled by the shared Session.
             await session.handle_incoming(payload)
 
     except asyncio.CancelledError:

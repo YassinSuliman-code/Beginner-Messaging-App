@@ -39,7 +39,6 @@ async def main():
                 raise RuntimeError(response)
 
     try:
-        # Register
         await send({
             "type": "register",
             "username": USERNAME,
@@ -48,7 +47,6 @@ async def main():
 
         await receive("register_ok")
 
-        # Log in
         await send({
             "type": "login",
             "username": USERNAME,

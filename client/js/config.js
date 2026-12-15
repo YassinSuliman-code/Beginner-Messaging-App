@@ -1,4 +1,3 @@
-// Settings in one place. Change WS_URL when the real server is ready.
 const CONFIG = {
   WS_URL: `ws://${location.host}/ws`, // same server and port as the page
   HTTP_URL: `http://${location.host}`, // protocol B uses the same server

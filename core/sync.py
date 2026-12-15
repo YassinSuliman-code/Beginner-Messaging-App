@@ -34,7 +34,6 @@ async def sync_user(user_id, last_seen_seq, connection):
 
     while True:
 
-        # Fetch the next batch of messages.
         try:
             messages = await asyncio.to_thread(
                 database.get_messages_after,
@@ -57,11 +56,9 @@ async def sync_user(user_id, last_seen_seq, connection):
 
             return last_seq
 
-        # No more messages to synchronize.
         if not messages:
             break
 
-        # Send messages individually to preserve their order.
         for message in messages:
 
             if not connection.is_connected:
@@ -92,7 +89,6 @@ async def sync_user(user_id, last_seen_seq, connection):
                 # the last message that was really handed over.
                 return last_seq
 
-            # Advance only after the message was accepted for sending.
             last_seq = message["seq"]
 
         # If fewer messages than the batch limit were returned,

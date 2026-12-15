@@ -22,9 +22,6 @@ class Connection(ABC):
         self.outgoing_queue = asyncio.Queue(maxsize=OUTGOING_QUEUE_SIZE)
         self.writer_task = None
 
-    # ------------------------------------------------------------------
-    # To be provided by each protocol (Person 2)
-    # ------------------------------------------------------------------
     @abstractmethod
     async def _send_now(self, data):
         """Encode `data` (a dict) and transmit it through the real transport."""
@@ -32,16 +29,10 @@ class Connection(ABC):
     async def _close_transport(self):
         """Close the real socket. Override in subclasses; the default does nothing."""
 
-    # ------------------------------------------------------------------
-    # Liveness
-    # ------------------------------------------------------------------
     def touch(self):
         """Record that we just heard from this client (any message, ping or pong)."""
         self.last_seen = time.monotonic()
 
-    # ------------------------------------------------------------------
-    # Sending
-    # ------------------------------------------------------------------
     def start_writer(self):
         """Start the background task that drains the queue. Safe to call repeatedly."""
         if self.writer_task is None and self.is_connected:
@@ -64,7 +55,6 @@ class Connection(ABC):
             return True
 
         except asyncio.QueueFull:
-            # METRICS (Person 4): a client was too slow and is being dropped.
             stats.count("slow_clients_dropped", self.protocol)
             await self.close()
             return False
@@ -101,8 +91,7 @@ class Connection(ABC):
                 try:
                     await self._send_now(data)
 
-                    # METRICS (Person 4): count what was really sent. The size is
-                    # the JSON size of the message (an estimate of the bytes sent).
+                    # Estimate payload size from its JSON encoding.
                     stats.count("messages_sent", self.protocol)
                     try:
                       stats.count("bytes_out", self.protocol, len(json.dumps(data).encode("utf-8")))
@@ -118,9 +107,6 @@ class Connection(ABC):
             # The transport failed (client gone). Shut this connection down.
             await self.close()
 
-    # ------------------------------------------------------------------
-    # Closing
-    # ------------------------------------------------------------------
     async def close(self):
         """Close this connection. Safe to call more than once."""
         if not self.is_connected:

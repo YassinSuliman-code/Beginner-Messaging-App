@@ -43,9 +43,6 @@ from core.sync import sync_user
 logger = logging.getLogger(__name__)
 
 
-# --------------------------------------------------------------------------
-# Settings
-# --------------------------------------------------------------------------
 MAX_LOGIN_ATTEMPTS = 5    
 LOGIN_DEADLINE = 30         
 
@@ -100,9 +97,6 @@ class Session:
         except RuntimeError:           # no running loop (for example a unit test): skip the deadline
             pass
 
-    # ----------------------------------------------------------------------
-    # Public API
-    # ----------------------------------------------------------------------
     @property
     def is_authenticated(self):
         return self._state == ACTIVE
@@ -116,9 +110,7 @@ class Session:
         # We just heard from this client: keeps the heartbeat monitor from timing it out.
         self.connection.touch()
 
-        # METRICS (Person 4): one decoded message arrived from this protocol.
         stats.count("frames_in", self.connection.protocol)
-                # METRICS (Person 4): size of the incoming message, re-encoded as JSON (an estimate).
         try:
             stats.count("bytes_in", self.connection.protocol,
                         len(json.dumps(payload).encode("utf-8")))
@@ -153,9 +145,6 @@ class Session:
         except Exception:
             pass
 
-    # ----------------------------------------------------------------------
-    # Internals
-    # ----------------------------------------------------------------------
     async def _login_deadline(self):
         await asyncio.sleep(LOGIN_DEADLINE)
         if self._state == AWAITING_LOGIN:
@@ -204,12 +193,10 @@ class Session:
 
         message_type = payload.get("type")
 
-        # ---- Heartbeat: allowed in any state ----
         if message_type == "ping":
             await self._send({"type": "pong"})
             return
 
-        # ---- Before login: only register / login are allowed ----
         if self._state == AWAITING_LOGIN:
             if message_type == "register":
                 await self._handle_register(payload)
@@ -219,7 +206,6 @@ class Session:
                 await self._send({"type": "error", "error": "Please log in first."})
             return
 
-        # ---- After login ----
         if message_type == "send_message":
             await route_message(self.user_id, self.connection, payload)
 
@@ -329,7 +315,6 @@ class Session:
             user_id = await auth.register_user_async(username, password)
 
         except auth.InvalidCredentials as error:
-            # Bad username/password format; the message says what to fix.
             await self._send({"type": "register_error", "error": str(error)})
             return
 
@@ -342,7 +327,6 @@ class Session:
             await self._send({"type": "register_error", "error": "Server error, please try again."})
             return
 
-        # METRICS (Person 4): a new account was created.
         stats.count("registrations")
 
         # The client now sends a "login" message to sign in.
@@ -373,7 +357,6 @@ class Session:
             return
 
         try:
-            # METRICS (Person 4): time the login (password hashing is slow on purpose).
             started = time.perf_counter()
             user = await auth.login_user_async(username, password)
             stats.observe("login_ms", (time.perf_counter() - started) * 1000)
@@ -430,7 +413,6 @@ class Session:
         The client ignores any seq it already has, so an overlap is harmless.
         """
 
-        # METRICS (Person 4): time the bulk replay (reconnect sync time).
         started = time.perf_counter()
         last_seq = await sync_user(self.user_id, last_seen_seq, self.connection)
         stats.observe("replay_ms", (time.perf_counter() - started) * 1000)

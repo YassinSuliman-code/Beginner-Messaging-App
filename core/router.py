@@ -15,9 +15,6 @@ from core.utils import to_utc_iso
 logger = logging.getLogger(__name__)
 
 
-# --------------------------------------------------------------------------
-# Helpers
-# --------------------------------------------------------------------------
 async def _run_db(func, *args, **kwargs):
     """Run a blocking database function in a worker thread.
 
@@ -74,9 +71,6 @@ async def _deliver_to_user(user_id, data, exclude_connection=None):
             registry.remove_connection(user_id, connection)
 
 
-# --------------------------------------------------------------------------
-# Routing
-# --------------------------------------------------------------------------
 async def route_message(authenticated_user_id, sender_ws, payload):
     """
     Validate, store, acknowledge, and deliver an incoming message.
@@ -85,9 +79,6 @@ async def route_message(authenticated_user_id, sender_ws, payload):
     not from the client's message payload.
     """
 
-    # --------------------------------------------------
-    # 1. Validate the incoming payload
-    # --------------------------------------------------
 
     if not isinstance(payload, dict):
         await _send_error(sender_ws, "Invalid message format.")
@@ -99,14 +90,12 @@ async def route_message(authenticated_user_id, sender_ws, payload):
     message_text = payload.get("message_text")
     msg_type = payload.get("msg_type", "text")
 
-    # Validate the client message ID.
     try:
         client_msg_id = uuid.UUID(str(client_msg_id))
     except (ValueError, TypeError, AttributeError):
         await _send_error(sender_ws, "Invalid client_msg_id.")
         return
 
-    # Validate the message text.
     if (
         not isinstance(message_text, str)
         or not message_text.strip()
@@ -117,7 +106,6 @@ async def route_message(authenticated_user_id, sender_ws, payload):
         )
         return
 
-    # Only allow regular text messages from clients.
     if msg_type != "text":
         await _send_error(sender_ws, "Invalid message type.")
         return
@@ -127,9 +115,6 @@ async def route_message(authenticated_user_id, sender_ws, payload):
         await _send_error(sender_ws, "Specify exactly one recipient or group.")
         return
 
-    # --------------------------------------------------
-    # 2. Validate the message recipient
-    # --------------------------------------------------
 
     if recipient_id is not None:
         if (
@@ -175,15 +160,10 @@ async def route_message(authenticated_user_id, sender_ws, payload):
             await _send_error(sender_ws, "You are not a member of this group.")
             return
 
-    # --------------------------------------------------
-    # 3. Store the message
-    # --------------------------------------------------
 
-    # METRICS (Person 4): one valid message arrived from this protocol.
     stats.count("messages_received", sender_ws.protocol)
 
     try:
-        # METRICS (Person 4): time the database write.
         started = time.perf_counter()
         stored_message = await _run_db(
             database.store_message,
@@ -201,9 +181,6 @@ async def route_message(authenticated_user_id, sender_ws, payload):
         await _send_error(sender_ws, "Unable to store message.")
         return
 
-    # --------------------------------------------------
-    # 4. Acknowledge the sender
-    # --------------------------------------------------
 
     sent_at = to_utc_iso(stored_message["sent_at"])
 
@@ -227,9 +204,6 @@ async def route_message(authenticated_user_id, sender_ws, payload):
 
     stats.count("messages_stored", sender_ws.protocol)  # METRICS (Person 4)
 
-    # --------------------------------------------------
-    # 5. Prepare the message for delivery
-    # --------------------------------------------------
 
     message_event = {
         "type": "new_message",
@@ -243,9 +217,6 @@ async def route_message(authenticated_user_id, sender_ws, payload):
         "sent_at": sent_at
     }
 
-    # --------------------------------------------------
-    # 6. Deliver to the recipient or group members
-    # --------------------------------------------------
 
     if recipient_id is not None:
         # Private message: deliver to the recipient.
